@@ -29,16 +29,16 @@ Una sola pantalla operativa que une el patio en vivo con el cobro. El operador v
 
 Confirmado por el brief:
 
-- Registrar quien realiza la accion: nombre completo, tipo de documento y numero de cedula.
-- Registrar tipo de vehiculo, placa y hora de entrada.
+- Registrar quien realiza la accion: nombre completo, tipo de documento y numero de documento. El tipo de documento usa un catalogo ampliado y agrupado (documentos colombianos, para extranjeros, tributarios y otros).
+- Registrar tipo de vehiculo (carro o moto) y placa, con un campo de confirmacion de placa que debe coincidir.
 - Calcular al salir: tiempo total, tiempo facturable, tarifa por tipo de vehiculo y valor a pagar.
 - Historial del dia con placa, tipo de vehiculo, hora de entrada, hora de salida y valor.
 - Cierre del dia con el total y el monto ingresado por validaciones.
 
 Supuestos de esta primera version, marcados para validar:
 
-- Un solo parqueadero. Cuatro tipos fijos: carro, moto, camioneta y camion.
-- Tarifas iniciales de ejemplo, editables desde la interfaz: carro $5.000/h, moto $2.500/h, camioneta $6.000/h, camion $10.000/h.
+- Un solo parqueadero. Dos tipos fijos: carro y moto.
+- Tarifas iniciales de ejemplo, editables desde la interfaz: carro $5.000/h y moto $2.500/h.
 - Una validacion es una forma de pago: una entidad cubre total o parcialmente el cobro. Lo que cubre cuenta como ingreso por validacion; si cubre solo una parte, el saldo se registra como efectivo.
 - Los datos de ejemplo son sinteticos y se regeneran al abrir en un dia distinto.
 

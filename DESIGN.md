@@ -144,11 +144,14 @@ Paleta restringida: concreto claro, tinta y un amarillo de senal. Los colores se
 
 ## Layout
 
-- Barra superior fija de 72 px con marca, navegacion principal, reloj en vivo y boton de tarifas. En pantallas menores a 1160 px la navegacion principal pasa a una barra inferior fija.
-- Ancho maximo de 1440 px con 32 px de margen lateral en escritorio.
-- Vista de garita en tres columnas desde 1160 px: entrada (330 a 360 px), patio (flexible) y cobro (340 a 380 px), con 18 a 20 px de separacion.
-- Por debajo de 1160 px: pestanas "Registrar entrada" y "Salida y cobro" con una sola columna de maximo 680 px.
-- Historial: grilla de cierre en dos columnas (recaudo total y cuadre) que se apila en pantallas angostas; tabla en escritorio y tarjetas equivalentes en movil.
+- App shell con sidebar fijo de 264 px a la izquierda desde 1280 px: fondo papel, franja amarilla superior de 4 px, marca arriba, seis vistas numeradas y estado del turno al pie con reloj local en vivo y fecha actual.
+- El sidebar es la unica navegacion principal. Cada bloque vive en su propia vista: 00 Registro, 01 Entrada, 02 En patio, 03 Salida, 04 Historial del dia y 05 Tarifas. Las rutas son `#/registro`, `#/entrada`, `#/patio`, `#/salida`, `#/historial` y `#/tarifas`. La vista inicial es Registro.
+- Por debajo de 1280 px el sidebar se convierte en un panel deslizante que se abre con un boton de menu; una barra superior de 64 px muestra menu, marca y reloj. No hay barra inferior.
+- El contenido se alinea a la izquierda con 32 px de margen lateral y un ancho maximo por vista: Registro 960 px, Entrada 860 px, En patio 940 px, Salida 920 px, Historial 1220 px y Tarifas 1080 px.
+- Registro usa dos columnas (formulario del operador y credencial de turno en tinta) y se apila por debajo de 780 px. La credencial muestra el nombre y el documento como vista previa del registro.
+- Salida usa dos columnas (tiquete de cobro de 440 px y referencia de tarifas de 260 a 320 px) y se apila por debajo de 780 px. El espaciado del tiquete se compacta para que el boton de confirmar quepa en una ventana de 900 px de alto.
+- Tarifas usa dos columnas (formulario y tarjeta de tinta con la regla de cobro) y se apila por debajo de 900 px.
+- Historial: grilla de cierre en dos columnas (recaudo total y cuadre) que se apila en pantallas angostas; tabla en escritorio y tarjetas equivalentes por debajo de 980 px.
 - Ritmo vertical en multiplos de 4 px; separacion generosa arriba de titulos (28 a 32 px) y compacta dentro de grupos (8 a 14 px).
 
 ## Elevation & Depth
@@ -188,16 +191,26 @@ La profundidad es tactil y discreta: los paneles se separan del concreto con un 
 - **Style:** fondo papel, borde de 1 px linea fuerte, radio 10 px, altura 48 px, texto tinta de 15 px; etiqueta arriba en 13 px peso 600.
 - **Focus:** borde tinta y anillo amarillo de 3 px; el campo no cambia de tamano.
 - **Error:** borde rojo ladrillo, mensaje debajo del campo en 12.5 px, `aria-invalid="true"`.
+- **Validacion en vivo:** los mensajes de ayuda cambian a verde retiro cuando la comprobacion es correcta y a rojo ladrillo cuando falla; el boton primario se deshabilita mientras el dato no sea valido.
 - **Disabled:** fondo papel suave y texto gris pizarra.
 
 ### Navigation
-- **Topbar:** 72 px, fondo papel, linea inferior y franja amarilla de 4 px en el borde superior. Marca a la izquierda; pestanas tipo pastilla con icono; activa en amarillo tenue con borde tinta.
-- **Mobile bar:** 64 px mas area segura, fondo tinta, iconos y etiquetas en papel; activo en amarillo de senal.
+- **Sidebar:** 264 px, fondo papel, borde derecho linea y franja amarilla de 4 px en el borde superior. Marca arriba; luego titulo "Mesa de garita" y seis enlaces con numero, icono y etiqueta (00 Registro, 01 Entrada, 02 En patio, 03 Salida, 04 Historial del dia, 05 Tarifas).
+- **Item inactivo:** texto gris pizarra, numero en Archivo Narrow y contador en pastilla gris. Hover en papel suave con borde linea.
+- **Item activo:** fondo amarillo de senal, borde tinta, sombra interior de 1 px y desplazamiento de 2 px en tinta; numero e icono en tinta y contador invertido a tinta con texto papel. Replica el estado seleccionado de los tipos de vehiculo.
+- **Contadores:** solo en En patio y Historial del dia; indican vehiculos activos y salidas cobradas.
+- **Estado del turno:** al pie del sidebar, con punto pulsante, hora local actual en formato de 24 horas (Archivo Narrow de 42 px) y fecha larga actual en gris pizarra. Se actualiza cada segundo con la hora del equipo; al cambiar el dia se actualizan el sidebar, la barra de ventana angosta y las fechas de los encabezados.
+- **Barra de ventana angosta:** 64 px, fondo papel, borde inferior linea, boton de menu de 44 px, marca compacta y reloj a la derecha. Por debajo de 1280 px reemplaza al sidebar fijo.
 
 ### Signature Components
+- **Formulario de entrada:** panel papel con "¿Quien registra?" (nombre, tipo de documento del catalogo ampliado y numero de documento) y "Vehiculo". Los tipos de vehiculo son solo Carro y Moto, en una grilla de dos columnas. Placa y Confirmar placa van en la misma fila, siempre en dos columnas, con normalizacion a mayusculas sin espacios; el boton "Registrar entrada" solo se habilita cuando ambas placas coinciden y la placa tiene entre 5 y 8 caracteres. No incluye campo de hora de entrada.
 - **Tiquete de patio:** fila seleccionable con icono de vehiculo, placa grande, tipo, hora de entrada, tiempo transcurrido en vivo, tarifa y llamada "Cobrar". Seleccionado se invierte a tinta con placa amarilla.
-- **Tiquete de cobro:** panel con vehiculo, horas de entrada y salida, lineas de calculo, total grande, forma de pago y confirmacion tipo sello.
+- **Tiquete de cobro:** panel con vehiculo, horas de entrada y salida, lineas de calculo, total grande, forma de pago y confirmacion tipo sello. En la vista Salida lo acompanan, como referencia, las tarifas vigentes y el acceso a editarlas.
 - **Cuadre del dia:** lineas con puntos guia que suman efectivo, transferencias y validaciones, con nota explicita de cuanto entro por validaciones.
+- **Formulario de registro:** panel papel con leyenda "¿Quien opera la garita?", campos de nombre completo, tipo de documento y numero de documento, y boton primario "Guardar registro". El selector de tipo de documento agrupa el catalogo ampliado: documentos colombianos (RC, TI, CC, NUIP), para extranjeros (TE, CE, PA, DIE, PEP, PPT, PTP, SC, CD, PONU), tributarios (NIT, NIT-EX) y otros (CNV, OTRO). Los documentos numericos aceptan solo digitos; los alfanumericos se convierten a mayusculas.
+- **Credencial de turno:** tarjeta de tinta junto al formulario con etiqueta "00 Operador del turno", icono de usuario, nombre en Archivo Narrow grande, documento en amarillo con formato `TIPO · numero`, nota de asociacion al turno y estado "Turno abierto" al pie. Se actualiza en vivo con cada cambio del formulario; si un campo queda vacio muestra un texto de reemplazo en color apagado. Usa el mismo patron diagonal amarillo de las tarjetas de tinta.
+- **Regla de cobro:** tarjeta de tinta en la vista Tarifas con el patron diagonal amarillo, tres ejemplos de redondeo (48 min = 1 h, 61 min = 2 h, 3 h 42 min = 4 h) y la nota de cuando aplican los cambios.
+- **Campo de tarifa:** tarjeta papel suave con icono del tipo de vehiculo, entrada de dinero con prefijo y sufijo `/h`, y la unidad "COP por hora o fraccion" debajo. Solo existen dos campos: Carro y Moto.
 
 ## Do's and Don'ts
 
