@@ -486,6 +486,12 @@
   function renderActiveList() {
     const list = byId('activeList');
     const activeEntries = activeSorted();
+    const hint = byId('patioHint');
+    if (hint) {
+      hint.textContent = activeEntries.length
+        ? 'Elige un vehículo para calcular y cobrar su salida.'
+        : 'No hay vehículos dentro. Registra una entrada para comenzar.';
+    }
 
     if (!activeEntries.length) {
       list.innerHTML = `
@@ -621,7 +627,7 @@
     const docConfig = DOC_TYPES[ui.exitOp.docType] || DOC_TYPES.CC;
 
     const payButtons = PAYMENT_METHODS.map((paymentMethod) => `
-      <button type="button" class="payopt${paymentMethod === method ? ' is-selected' : ''}" role="radio" aria-checked="${paymentMethod === method}" data-payment="${paymentMethod}">${PAYMENT_LABELS[paymentMethod]}</button>
+      <button type="button" class="payopt${paymentMethod === method ? ' is-selected' : ''}" aria-pressed="${paymentMethod === method}" data-payment="${paymentMethod}">${PAYMENT_LABELS[paymentMethod]}</button>
     `).join('');
 
     return `
@@ -671,7 +677,7 @@
 
         <fieldset class="pay-block">
           <legend class="co-label">Forma de pago</legend>
-          <div class="paymethods" role="radiogroup" aria-label="Forma de pago">
+          <div class="paymethods" role="group" aria-label="Forma de pago">
             ${payButtons}
           </div>
         </fieldset>
@@ -1147,7 +1153,7 @@
     $$('.payopt', byId('checkoutPanel')).forEach((button) => {
       const isSelected = button.dataset.payment === method;
       button.classList.toggle('is-selected', isSelected);
-      button.setAttribute('aria-checked', String(isSelected));
+      button.setAttribute('aria-pressed', String(isSelected));
     });
 
     const box = byId('validationBox');
