@@ -1639,3 +1639,27 @@ fn registro_directo_de_operador_valida_y_evita_duplicados() {
     assert_eq!(ingreso.ingreso.registrado_por.tipo_documento, "PAS");
     assert!(ingreso.tiquete.contenido.contains("María Fernanda Gómez - Pasaporte AB-12345"));
 }
+
+#[test]
+fn vista_logs_lista_todos_con_fecha_accion_quien_y_donde() {
+    let (mut conn, reloj) = entorno();
+    let operador = crear_operador(&mut conn, &reloj);
+    reloj.fijar("2026-12-30 10:00:00");
+    registrar(&mut conn, &reloj, &operador, "LOG999", "VEHICULO", "A");
+
+    let logs = auditoria::listar_logs(&mut conn, &reloj, &operador).unwrap();
+    assert_eq!(logs.first().unwrap().accion, "CONSULTA_LOG");
+    assert_eq!(logs.first().unwrap().usuario_cedula, "1010101010");
+    assert_eq!(logs.first().unwrap().ubicacion, "Logs");
+    let ingreso = logs
+        .iter()
+        .find(|l| l.accion == "INGRESO_REGISTRADO" && l.detalle.contains("LOG999"))
+        .unwrap();
+    assert_eq!(ingreso.fecha_hora, "2026-12-30 10:00:00");
+    assert_eq!(ingreso.usuario_id, operador);
+    assert_eq!(ingreso.usuario_nombre, "Usuario 1010101010");
+    assert_eq!(ingreso.usuario_tipo_documento, "CC");
+    assert_eq!(ingreso.usuario_cedula, "1010101010");
+    assert_eq!(ingreso.ubicacion, "Entrada · Parqueadero A");
+    assert!(ingreso.detalle.contains("placa LOG999"));
+}

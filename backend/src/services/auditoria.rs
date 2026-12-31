@@ -27,3 +27,25 @@ pub fn consultar_log(
     tx.commit()?;
     Ok(logs)
 }
+
+/// Vista 06 Logs: cualquier actor activo puede consultar el historial completo.
+/// La consulta también queda registrada como CONSULTA_LOG.
+pub fn listar_logs(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    actor_id: &str,
+) -> Result<Vec<LogDto>, AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let actor = cargar_actor(&tx, actor_id)?;
+    let ahora = formatear_bd(reloj.ahora());
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora,
+        AccionLog::ConsultaLog,
+        "Consulta del listado completo desde la vista Logs.",
+    )?;
+    let logs = listar_log(&tx)?;
+    tx.commit()?;
+    Ok(logs)
+}

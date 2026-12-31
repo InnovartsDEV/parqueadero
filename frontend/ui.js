@@ -9,14 +9,34 @@
   const hasBackend = Boolean(tauri && tauri.core && typeof tauri.core.invoke === 'function');
   const ACTOR_KEY = 'garita.actor_id';
 
-  const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas'];
+  const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas', 'logs'];
   const TITLES = {
     registro: 'Registro · Garita',
     entrada: 'Entrada · Garita',
     patio: 'En patio · Garita',
     salida: 'Cobro y salida · Garita',
     historial: 'Historial del día · Garita',
-    tarifas: 'Tarifas · Garita'
+    tarifas: 'Tarifas · Garita',
+    logs: 'Logs · Garita'
+  };
+
+  const LOG_ACTION_LABELS = {
+    INGRESO_REGISTRADO: 'Ingreso registrado',
+    ALERTA_INGRESO_ABIERTO: 'Alerta de ingreso abierto',
+    TIQUETE_INGRESO_IMPRESO: 'Tiquete de ingreso impreso',
+    SELECCION_INGRESO_A_CERRAR: 'Ingreso seleccionado para salida',
+    CONFIRMACION_PAGO: 'Pago confirmado',
+    PAGO_NO_RECIBIDO: 'Pago no recibido',
+    SALIDA_REGISTRADA: 'Salida registrada',
+    TIQUETE_SALIDA_IMPRESO: 'Tiquete de salida impreso',
+    USUARIO_CREADO: 'Operador / usuario creado',
+    USUARIO_EDITADO: 'Usuario editado',
+    USUARIO_INACTIVADO: 'Usuario inactivado',
+    USUARIO_REACTIVADO: 'Usuario reactivado',
+    PARAMETRO_MODIFICADO: 'Tarifa modificada',
+    CONSULTA_LOG: 'Consulta de logs',
+    REPORTE_GENERADO: 'Reporte generado',
+    REPORTE_EXPORTADO: 'Reporte exportado'
   };
 
   const RECEIPT_BUSINESS = {
@@ -64,6 +84,8 @@
     vehicles: null,
     historyTipo: '',
     historyQuery: '',
+    logs: [],
+    logsQuery: '',
     ticket: null,
     booting: true
   };
@@ -656,6 +678,7 @@
     renderRatesSummary();
     updateEntryRates();
     if (currentView === 'tarifas' && !state.booting) loadRates();
+    if (currentView === 'logs' && !state.booting) loadLogs();
   }
 
   async function loadTiposDocumento() {
@@ -1647,6 +1670,147 @@
   }
 
   /* ========================================================================
+     Logs (vista 06)
+     ======================================================================== */
+
+  function logActionLabel(accion) {
+    return LOG_ACTION_LABELS[accion] || String(accion || 'Acción').replace(/_/g, ' ').toLowerCase();
+  }
+
+  function logWho(log) {
+    const name = log.usuario_nombre || log.usuario_email || 'Usuario';
+    const tipo = log.usuario_tipo_documento ? tipoDocumentoLabel(log.usuario_tipo_documento) : '';
+    const doc = [tipo, fmtDoc(log.usuario_cedula)].filter(Boolean).join(' ');
+    return { name, doc };
+  }
+
+  function logWhen(fechaHora) {
+    const date = parseBd(fechaHora);
+    if (!date) return { date: String(fechaHora || '—'), time: '' };
+    return {
+      date: `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`,
+      time: `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
+    };
+  }
+
+  function filteredLogs() {
+    const query = state.logsQuery.trim().toLowerCase();
+    if (!query) return state.logs;
+    return state.logs.filter((log) => {
+      const who = logWho(log);
+      const haystack = [
+        logWhen(log.fecha_hora).date,
+        logWhen(log.fecha_hora).time,
+        logActionLabel(log.accion),
+        log.accion,
+        log.detalle,
+        log.ubicacion,
+        who.name,
+        who.doc
+      ].join(' ').toLowerCase();
+      return haystack.includes(query);
+    });
+  }
+
+  function renderLogs() {
+    const body = $('#logsBody');
+    const cards = $('#logsCards');
+    const foot = $('#logsFoot');
+    if (!body) return;
+    if (!state.actor) {
+      body.innerHTML = '<tr class="log-row"><td colspan="4">Registra un operador en Registro para consultar los logs.</td></tr>';
+      if (cards) cards.innerHTML = '';
+      if (foot) foot.innerHTML = '<span>0 registros</span><span>Sin operador activo.</span>';
+      return;
+    }
+    const rows = filteredLogs();
+    if (!rows.length) {
+      const message = state.logs.length
+        ? 'No hay logs que coincidan con la búsqueda.'
+        : 'Todavía no hay logs registrados.';
+      body.innerHTML = `<tr class="log-row"><td colspan="4">${escapeHtml(message)}</td></tr>`;
+      if (cards) cards.innerHTML = `<p class="logs-empty">${escapeHtml(message)}</p>`;
+      if (foot) foot.innerHTML = `<span>0 registro${state.logs.length ? 's' : ''}</span><span>${state.logs.length ? 'Ajusta la búsqueda.' : 'Las acciones aparecerán aquí.'}</span>`;
+      return;
+    }
+
+    body.innerHTML = rows.map((log) => {
+      const when = logWhen(log.fecha_hora);
+      const who = logWho(log);
+      return `<tr class="log-row">
+        <td><span class="log-date">${escapeHtml(when.date)}</span><span class="log-time">${escapeHtml(when.time)}</span></td>
+        <td>
+          <span class="log-action">
+            <span class="log-action__label">${escapeHtml(logActionLabel(log.accion))}</span>
+            <span class="log-action__detail">${escapeHtml(log.detalle || '')}</span>
+          </span>
+        </td>
+        <td>
+          <span class="log-who">
+            <strong>${escapeHtml(who.name)}</strong>
+            <span>${escapeHtml(who.doc || log.usuario_email || log.usuario_id)}</span>
+          </span>
+        </td>
+        <td><span class="log-location">${escapeHtml(log.ubicacion || 'Sistema')}</span></td>
+      </tr>`;
+    }).join('');
+
+    if (cards) {
+      cards.innerHTML = rows.map((log) => {
+        const when = logWhen(log.fecha_hora);
+        const who = logWho(log);
+        return `<div class="history-card log-card">
+          <div class="log-card__top">
+            <span class="log-action__label">${escapeHtml(logActionLabel(log.accion))}</span>
+            <span class="log-card__when">${escapeHtml(when.date)} · ${escapeHtml(when.time)}</span>
+          </div>
+          <span class="log-action__detail">${escapeHtml(log.detalle || '')}</span>
+          <div class="log-card__top">
+            <span class="log-card__who"><strong>${escapeHtml(who.name)}</strong>${who.doc ? ` · ${escapeHtml(who.doc)}` : ''}</span>
+            <span class="log-location">${escapeHtml(log.ubicacion || 'Sistema')}</span>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    if (foot) {
+      foot.innerHTML = `<span>${rows.length} registro${rows.length === 1 ? '' : 's'}${rows.length !== state.logs.length ? ` de ${state.logs.length}` : ''}</span><span>Cada consulta a esta vista también queda registrada.</span>`;
+    }
+  }
+
+  async function loadLogs() {
+    if (!hasBackend) return;
+    if (!state.actor) {
+      renderLogs();
+      return;
+    }
+    const button = $('#refreshLogs');
+    if (button) button.disabled = true;
+    try {
+      state.logs = await call('listar_logs', { actor_id: state.actor.id });
+      renderLogs();
+    } catch (error) {
+      const body = $('#logsBody');
+      if (body) body.innerHTML = `<tr class="log-row"><td colspan="4">${escapeHtml(errorMessage(error))}</td></tr>`;
+      showToast(errorMessage(error), 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function initLogs() {
+    const search = $('#logsSearch');
+    if (search) {
+      search.addEventListener('input', () => {
+        state.logsQuery = search.value;
+        renderLogs();
+      });
+    }
+    const refresh = $('#refreshLogs');
+    if (refresh) refresh.addEventListener('click', () => loadLogs());
+  }
+
+  /* ========================================================================
      Refresco global y arranque
      ======================================================================== */
 
@@ -1698,6 +1862,8 @@
       loadHistory();
     } else if (view === 'tarifas') {
       loadRates();
+    } else if (view === 'logs') {
+      loadLogs();
     }
   }
 
@@ -1713,6 +1879,7 @@
     initExit();
     initHistory();
     initRatesForm();
+    initLogs();
 
     const initial = viewFromHash();
     showView(initial || 'registro', { focus: false, writeHash: !initial });
