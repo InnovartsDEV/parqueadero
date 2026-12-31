@@ -344,6 +344,9 @@
         <div class="rs-row"><span>PERMANENCIA:</span><span>${escapeHtml(datos.permanencia_texto || '')}</span></div>
         <div class="rs-row"><span>HORAS COBRADAS:</span><span>${escapeHtml(datos.modalidad === 'TARIFA_UNICA' ? 'Tarifa única' : String(datos.horas_cobradas ?? 0))}</span></div>
         <div class="rs-row"><span>TIPO DE PAGO:</span><span>${escapeHtml(tipoPagoLabel(datos.tipo_pago))}</span></div>
+        ${datos.factura_electronica ? `<div class="rs-row"><span>FACTURA ELECTRÓNICA:</span><span>SI</span></div>
+        <div class="rs-row"><span>IDENTIFICACIÓN:</span><span>${escapeHtml(datos.factura_identificacion || '—')}</span></div>
+        <div class="rs-row"><span>CORREO:</span><span>${escapeHtml(datos.factura_correo || '—')}</span></div>` : ''}
         <div class="rs-total"><span>YA PAGÓ:</span><span>${escapeHtml(fmtPesos(datos.total || 0))}</span></div>`
       : '';
     return `<article class="receipt-sheet">
@@ -2396,6 +2399,27 @@
     });
   }
 
+  function updateInvoiceFieldsVisibility() {
+    const toggle = $('#invoiceToggle');
+    const fields = $('#invoiceFields');
+    if (!toggle || !fields) return;
+    fields.hidden = !toggle.checked;
+  }
+
+  function resetInvoiceFields() {
+    const toggle = $('#invoiceToggle');
+    const fields = $('#invoiceFields');
+    const identification = $('#invoiceIdentification');
+    const email = $('#invoiceEmail');
+    if (toggle) toggle.checked = false;
+    if (fields) fields.hidden = true;
+    [identification, email].forEach((input) => {
+      if (!input) return;
+      input.value = '';
+      input.removeAttribute('aria-invalid');
+    });
+  }
+
   function renderExitOptions(opciones, mensaje) {
     const container = $('#exitOptions');
     if (!container) return;
@@ -2444,6 +2468,7 @@
     $('#exitTotal').textContent = fmtPesos(calculo.total);
     state.exitTipoPago = '';
     updatePaymentTypeUI();
+    resetInvoiceFields();
     $('#paymentBlock').hidden = !calculo.cobra;
     const noChargeBlock = $('#noChargeBlock');
     if (noChargeBlock) noChargeBlock.hidden = calculo.cobra;
@@ -2497,6 +2522,7 @@
     state.preview = null;
     state.exitTipoPago = '';
     updatePaymentTypeUI();
+    resetInvoiceFields();
     const result = $('#checkoutResult');
     if (result) result.hidden = true;
     const codeNode = $('#checkoutCode');
@@ -2566,6 +2592,50 @@
       showToast('Selecciona el tipo de pago.', 'warning');
       return;
     }
+
+    let facturaData = {
+      factura_electronica: false,
+      factura_identificacion: null,
+      factura_correo: null
+    };
+    const invoiceToggle = $('#invoiceToggle');
+    if (recibido && invoiceToggle && invoiceToggle.checked) {
+      const identificationInput = $('#invoiceIdentification');
+      const emailInput = $('#invoiceEmail');
+      const identificacion = String(identificationInput ? identificationInput.value : '')
+        .trim()
+        .replace(/\s+/g, '')
+        .toUpperCase();
+      const correo = String(emailInput ? emailInput.value : '').trim().toLowerCase();
+      let valid = true;
+      if (!/^[A-Z0-9-]{5,20}$/.test(identificacion)) {
+        if (identificationInput) identificationInput.setAttribute('aria-invalid', 'true');
+        valid = false;
+      } else if (identificationInput) {
+        identificationInput.removeAttribute('aria-invalid');
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
+        if (emailInput) emailInput.setAttribute('aria-invalid', 'true');
+        valid = false;
+      } else if (emailInput) {
+        emailInput.removeAttribute('aria-invalid');
+      }
+      if (!valid) {
+        setExitMessage('Completa los datos de facturación electrónica.', 'error');
+        showToast('Completa los datos de facturación electrónica.', 'warning');
+        const firstInvalid = identificationInput && identificationInput.getAttribute('aria-invalid') === 'true'
+          ? identificationInput
+          : emailInput;
+        if (firstInvalid) firstInvalid.focus();
+        return;
+      }
+      facturaData = {
+        factura_electronica: true,
+        factura_identificacion: identificacion,
+        factura_correo: correo
+      };
+    }
+
     setPayBusy(true);
     setExitMessage(state.preview.cobra ? 'Confirmando pago…' : 'Registrando salida sin cobro…');
     try {
@@ -2574,7 +2644,8 @@
         input: {
           ingreso_id: ingresoId,
           pago_recibido: recibido,
-          tipo_pago: tipoPago || null
+          tipo_pago: tipoPago || null,
+          ...facturaData
         }
       });
 
@@ -2606,6 +2677,13 @@
       }
       await refreshCounts();
     } catch (error) {
+      if (error && error.campo === 'factura_identificacion') {
+        const input = $('#invoiceIdentification');
+        if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+      } else if (error && error.campo === 'factura_correo') {
+        const input = $('#invoiceEmail');
+        if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+      }
       setExitMessage(errorMessage(error), 'error');
       showToast(errorMessage(error), 'error');
     } finally {
@@ -2671,6 +2749,30 @@
       });
     }
 
+    const invoiceToggle = $('#invoiceToggle');
+    if (invoiceToggle) {
+      invoiceToggle.addEventListener('change', () => {
+        updateInvoiceFieldsVisibility();
+        setExitMessage('');
+        if (invoiceToggle.checked) {
+          const input = $('#invoiceIdentification');
+          if (input) window.setTimeout(() => input.focus(), 0);
+        }
+      });
+    }
+    const invoiceIdentification = $('#invoiceIdentification');
+    if (invoiceIdentification) {
+      invoiceIdentification.addEventListener('input', () => {
+        invoiceIdentification.removeAttribute('aria-invalid');
+      });
+    }
+    const invoiceEmail = $('#invoiceEmail');
+    if (invoiceEmail) {
+      invoiceEmail.addEventListener('input', () => {
+        invoiceEmail.removeAttribute('aria-invalid');
+      });
+    }
+
     const reprintEntry = $('#reprintEntryTicket');
     if (reprintEntry) {
       reprintEntry.addEventListener('click', () => {
@@ -2710,8 +2812,15 @@
       `Horas cobradas: ${horas}`,
       valor,
       `Tipo de pago: ${tipoPagoLabel(salida.tipo_pago)}`,
+      ...(salida.factura_electronica
+        ? [
+            'Facturación electrónica: SI',
+            `Número de identificación: ${salida.factura_identificacion || '-'}`,
+            `Correo electrónico: ${salida.factura_correo || '-'}`
+          ]
+        : ['Facturación electrónica: NO']),
       `Ya pagó: ${fmtPesos(salida.total)}`,
-      `Registró entrada: ${salida.usuario_ingreso_nombre || '—'} - Cédula ${salida.usuario_ingreso_cedula || '—'}`,
+      `Registró entrada: ${salida.usuario_ingreso_nombre || '-'} - Cédula ${salida.usuario_ingreso_cedula || '-'}`,
       `Registró salida: ${salida.usuario_nombre || '—'} - Cédula ${salida.usuario_cedula || '—'}`,
       line,
       'Pago confirmado. No se permite reimprimir.'
@@ -2737,22 +2846,34 @@
     const rows = filteredSalidas();
 
     if (!rows.length) {
-      bodyNode.innerHTML = '<tr class="history-row"><td colspan="11">No hay salidas que coincidan con el filtro.</td></tr>';
+      bodyNode.innerHTML = '<tr class="history-row"><td colspan="12">No hay salidas que coincidan con el filtro.</td></tr>';
       cardsNode.innerHTML = '';
       if (foot) foot.innerHTML = '<span>0 movimientos</span><span>Abre un movimiento para ver su comprobante.</span>';
       return;
     }
 
+    function facturaCell(salida) {
+      if (!salida.factura_electronica) {
+        return '<span class="invoice-cell invoice-cell--no">No</span>';
+      }
+      return `<span class="invoice-cell invoice-cell--yes">
+        <strong>Sí</strong>
+        <small>ID: ${escapeHtml(salida.factura_identificacion || '—')}</small>
+        <small>${escapeHtml(salida.factura_correo || '—')}</small>
+      </span>`;
+    }
+
     bodyNode.innerHTML = rows.map((salida, index) => `
       <tr class="history-row">
-        <td><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong></td>
+        <td><div class="plate-cell"><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong><small class="plate-code">${escapeHtml(salida.codigo_salida || '')}</small></div></td>
         <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span></td>
         <td><span class="time-cell">${escapeHtml(salida.parqueadero)}</span></td>
         <td><span class="time-cell">${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</span></td>
+        <td>${facturaCell(salida)}</td>
         <td><span class="time-cell">${escapeHtml(fmtTime(salida.ingreso_en))}</span></td>
         <td><span class="time-cell">${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</span></td>
-        <td><span class="user-cell"><strong>${escapeHtml(salida.usuario_ingreso_nombre || '—')}</strong><small>${escapeHtml(fmtDoc(salida.usuario_ingreso_cedula || ''))}</small></span></td>
-        <td><span class="user-cell"><strong>${escapeHtml(salida.usuario_nombre || '—')}</strong><small>${escapeHtml(fmtDoc(salida.usuario_cedula || ''))}</small></span></td>
+        <td><span class="user-cell"><strong>${escapeHtml(salida.usuario_ingreso_nombre || '-')}</strong><small>${escapeHtml(fmtDoc(salida.usuario_ingreso_cedula || ''))}</small></span></td>
+        <td><span class="user-cell"><strong>${escapeHtml(salida.usuario_nombre || '-')}</strong><small>${escapeHtml(fmtDoc(salida.usuario_cedula || ''))}</small></span></td>
         <td>${escapeHtml(salida.permanencia_texto)}</td>
         <td class="num"><span class="value-cell">${escapeHtml(fmtPesos(salida.total))}</span></td>
         <td>
@@ -2772,15 +2893,18 @@
       <button type="button" class="history-card" data-history-index="${index}">
         <span class="history-card__main">
           <span class="history-card__plate-row">
-            <strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong>
+            <span class="plate-cell"><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong><small class="plate-code">${escapeHtml(salida.codigo_salida || '')}</small></span>
             <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span>
           </span>
           <span class="history-card__meta">
             <span>Entrada <strong>${escapeHtml(fmtTime(salida.ingreso_en))}</strong></span>
             <span>Salida <strong>${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</strong></span>
             <span>Pago <strong>${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</strong></span>
-            <span>Registró entrada <strong>${escapeHtml(salida.usuario_ingreso_nombre || '—')}</strong></span>
-            <span>Registió salida <strong>${escapeHtml(salida.usuario_nombre || '—')}</strong></span>
+            <span>Facturación <strong>${salida.factura_electronica ? 'Sí' : 'No'}</strong></span>
+            ${salida.factura_electronica ? `<span>ID factura <strong>${escapeHtml(salida.factura_identificacion || '—')}</strong></span>
+            <span>Correo factura <strong>${escapeHtml(salida.factura_correo || '—')}</strong></span>` : ''}
+            <span>Registró entrada <strong>${escapeHtml(salida.usuario_ingreso_nombre || '-')}</strong></span>
+            <span>Registió salida <strong>${escapeHtml(salida.usuario_nombre || '-')}</strong></span>
             <span><strong>${escapeHtml(salida.permanencia_texto)}</strong></span>
           </span>
         </span>
@@ -2852,7 +2976,7 @@
 
   async function loadHistory() {
     if (!state.actor) {
-      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="11">Selecciona un operador en Registro.</td></tr>';
+      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="12">Selecciona un operador en Registro.</td></tr>';
       return;
     }
     const fecha = historyDateISO();
@@ -2877,7 +3001,7 @@
       state.vehicles = vehicles;
       renderHistory();
     } catch (error) {
-      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="11">${escapeHtml(errorMessage(error))}</td></tr>`;
+      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="12">${escapeHtml(errorMessage(error))}</td></tr>`;
       showToast(errorMessage(error), 'error');
     }
   }

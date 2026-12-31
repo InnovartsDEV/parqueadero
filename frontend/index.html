@@ -488,6 +488,27 @@
                   </div>
                 </fieldset>
 
+                <div class="pay-block invoice-block">
+                  <label class="invoice-toggle" for="invoiceToggle">
+                    <span class="invoice-toggle__copy">
+                      <span class="co-label">Facturación electrónica</span>
+                      <span class="field__hint">Actívalo si el cliente solicita factura electrónica.</span>
+                    </span>
+                    <input type="checkbox" id="invoiceToggle" class="invoice-switch-input" role="switch">
+                    <span class="invoice-switch" aria-hidden="true"></span>
+                  </label>
+                  <div class="invoice-fields" id="invoiceFields" hidden>
+                    <div class="field">
+                      <label for="invoiceIdentification">Número de identificación (CC o NIT)</label>
+                      <input class="input" id="invoiceIdentification" name="invoiceIdentification" type="text" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Ej. 1020334556">
+                    </div>
+                    <div class="field">
+                      <label for="invoiceEmail">Correo electrónico</label>
+                      <input class="input" id="invoiceEmail" name="invoiceEmail" type="email" autocomplete="email" maxlength="120" placeholder="correo@ejemplo.com">
+                    </div>
+                  </div>
+                </div>
+
                 <fieldset class="pay-block" id="paymentBlock">
                   <legend class="co-label">¿Recibió el pago?</legend>
                   <div class="paymethods" aria-label="Confirmación de pago">
@@ -629,13 +650,14 @@
 
           <div class="table-wrap">
             <table class="history-table">
-              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, tipo de pago, hora de entrada, hora de salida, usuario que registró la entrada, usuario que registró la salida, tiempo, valor y comprobante.</caption>
+              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, tipo de pago, facturación electrónica, hora de entrada, hora de salida, usuario que registró la entrada, usuario que registró la salida, tiempo, valor y comprobante.</caption>
               <thead>
                 <tr>
                   <th scope="col">Placa</th>
                   <th scope="col">Vehículo</th>
                   <th scope="col">Parqueadero</th>
                   <th scope="col">Pago</th>
+                  <th scope="col">Facturación</th>
                   <th scope="col">Entrada</th>
                   <th scope="col">Salida</th>
                   <th scope="col">Registró entrada</th>
@@ -647,7 +669,7 @@
               </thead>
               <tbody id="historyBody">
                 <tr class="history-row">
-                  <td colspan="11">Cargando movimientos…</td>
+                  <td colspan="12">Cargando movimientos…</td>
                 </tr>
               </tbody>
             </table>

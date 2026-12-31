@@ -190,6 +190,9 @@ pub(crate) struct DatosTiqueteSalida<'a> {
     pub horas_cobradas: i64,
     pub total: i64,
     pub tipo_pago: TipoPago,
+    pub factura_electronica: bool,
+    pub factura_identificacion: Option<&'a str>,
+    pub factura_correo: Option<&'a str>,
     pub actor: &'a Actor,
 }
 
@@ -203,6 +206,17 @@ pub(crate) fn construir_tiquete_salida(datos: &DatosTiqueteSalida<'_>) -> String
         Modalidad::TarifaUnica => {
             format!("Valor tarifa única: {}", formatear_pesos(datos.valor_tarifa))
         }
+    };
+    let factura = if datos.factura_electronica {
+        format!(
+            "Facturación electrónica: SI\n\
+Número de identificación: {}\n\
+Correo electrónico: {}\n",
+            datos.factura_identificacion.unwrap_or(""),
+            datos.factura_correo.unwrap_or("")
+        )
+    } else {
+        String::new()
     };
     format!(
         "{SEPARADOR}\n      Parqueadero de la marina\n      Cl. 30, Cartagena de Indias, Bolívar\n         TIQUETE DE SALIDA\n{SEPARADOR}\n\
@@ -218,6 +232,7 @@ Horas cobradas: {horas}\n\
 {valor}\n\
 Total a pagar: {total}\n\
 Tipo de pago: {tipo_pago}\n\
+{factura}\
 Registrado por: {responsable}\n\
 {SEPARADOR}\n\
 Pago confirmado. No se permite reimprimir.\n",
@@ -233,6 +248,7 @@ Pago confirmado. No se permite reimprimir.\n",
         valor = valor,
         total = formatear_pesos(datos.total),
         tipo_pago = datos.tipo_pago.as_str(),
+        factura = factura,
         responsable = responsable(datos.actor),
     )
 }

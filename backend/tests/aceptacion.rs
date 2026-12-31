@@ -134,6 +134,9 @@ fn confirmar(
             ingreso_id: Some(ingreso_id.as_ref().to_string()),
             pago_recibido,
             tipo_pago: Some("EFECTIVO".to_string()),
+            factura_electronica: false,
+            factura_identificacion: None,
+            factura_correo: None,
         },
     )
     .unwrap()
@@ -838,6 +841,9 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
             ingreso_id: Some(ingreso_id.clone()),
             pago_recibido: true,
             tipo_pago: Some("EFECTIVO".to_string()),
+            factura_electronica: false,
+            factura_identificacion: None,
+            factura_correo: None,
         },
     ));
     assert_eq!(repetido.codigo, "INGRESO_YA_CERRADO");
@@ -882,6 +888,9 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
             ingreso_id: None,
             pago_recibido: true,
             tipo_pago: Some("EFECTIVO".to_string()),
+            factura_electronica: false,
+            factura_identificacion: None,
+            factura_correo: None,
         },
     ));
     assert_eq!((sin_id.codigo.as_str(), sin_id.campo.as_deref()), ("CAMPO_OBLIGATORIO", Some("ingreso_id")));
@@ -893,6 +902,9 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
             ingreso_id: Some("00000000-0000-4000-8000-000000000099".to_string()),
             pago_recibido: true,
             tipo_pago: Some("EFECTIVO".to_string()),
+            factura_electronica: false,
+            factura_identificacion: None,
+            factura_correo: None,
         },
     ));
     assert_eq!(no_existe.codigo, "INGRESO_NO_ENCONTRADO");
@@ -1249,18 +1261,18 @@ fn exportacion_reportes_csv_y_log() {
     assert_eq!(lineas.len(), 3, "encabezado + 2 salidas");
     assert_eq!(
         lineas[0],
-        "salida_id,codigo_salida,fecha_salida,hora_salida,placa,tipo_vehiculo,parqueadero,modalidad,horas_cobradas,valor_tarifa,total,tipo_pago,usuario_correo,usuario_cedula"
+        "salida_id,codigo_salida,fecha_salida,hora_salida,placa,tipo_vehiculo,parqueadero,modalidad,horas_cobradas,valor_tarifa,total,tipo_pago,factura_electronica,factura_identificacion,factura_correo,usuario_correo,usuario_cedula"
     );
     let salida1: Vec<&str> = lineas[1].split(',').collect();
-    assert_eq!(salida1.len(), 14);
+    assert_eq!(salida1.len(), 17);
     assert_eq!(salida1[0].len(), 36, "salida_id debe ser UUID");
     assert!(salida1[1].starts_with("SAL-20261230-"), "{}", salida1[1]);
     assert_eq!(&salida1[2..6], &["2026-12-30", "09:01:00", "REP001", "VEHICULO"]);
-    assert_eq!(&salida1[6..14], &["A", "HORA_FRACCION", "2", "9400", "18800", "EFECTIVO", "operador@garita.local", "1010101010"]);
+    assert_eq!(&salida1[6..17], &["A", "HORA_FRACCION", "2", "9400", "18800", "EFECTIVO", "NO", "", "", "operador@garita.local", "1010101010"]);
     let salida2: Vec<&str> = lineas[2].split(',').collect();
     assert_eq!(salida2[0].len(), 36, "salida_id debe ser UUID");
     assert!(salida2[1].starts_with("SAL-20261230-"), "{}", salida2[1]);
-    assert_eq!(&salida2[2..14], &["2026-12-30", "10:30:00", "REP002", "MOTO", "B", "TARIFA_UNICA", "0", "6000", "6000", "EFECTIVO", "operador@garita.local", "1010101010"]);
+    assert_eq!(&salida2[2..17], &["2026-12-30", "10:30:00", "REP002", "MOTO", "B", "TARIFA_UNICA", "0", "6000", "6000", "EFECTIVO", "NO", "", "", "operador@garita.local", "1010101010"]);
     // Exportar registra generación + exportación (CA-28).
     assert_eq!(contar(&conn, "log_auditoria"), antes + 2);
     let ultimos: Vec<String> = {

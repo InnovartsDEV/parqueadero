@@ -376,6 +376,9 @@ pub struct SalidaDto {
     pub horas_cobradas: i64,
     pub total: i64,
     pub tipo_pago: TipoPago,
+    pub factura_electronica: bool,
+    pub factura_identificacion: Option<String>,
+    pub factura_correo: Option<String>,
     pub registrado_por: UsuarioRef,
     pub tiquete_id: String,
     pub tiquete_impreso: bool,
@@ -387,6 +390,12 @@ pub struct ConfirmarPagoInput {
     pub pago_recibido: bool,
     #[serde(default)]
     pub tipo_pago: Option<String>,
+    #[serde(default)]
+    pub factura_electronica: bool,
+    #[serde(default)]
+    pub factura_identificacion: Option<String>,
+    #[serde(default)]
+    pub factura_correo: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -457,6 +466,9 @@ pub struct SalidaRecaudoDto {
     pub valor_tarifa: i64,
     pub total: i64,
     pub tipo_pago: TipoPago,
+    pub factura_electronica: bool,
+    pub factura_identificacion: Option<String>,
+    pub factura_correo: Option<String>,
     pub usuario_correo: String,
     pub usuario_cedula: String,
     pub usuario_nombre: String,

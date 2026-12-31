@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-pub const VERSION_ESQUEMA: i64 = 8;
+pub const VERSION_ESQUEMA: i64 = 9;
 pub const MIGRACION_001: &str = include_str!("../migrations/0001_init.sql");
 pub const MIGRACION_002: &str = include_str!("../migrations/0002_operador_documento.sql");
 pub const MIGRACION_003: &str = include_str!("../migrations/0003_tarifas_15_minutos.sql");
@@ -12,6 +12,8 @@ pub const MIGRACION_005: &str = include_str!("../migrations/0005_ingreso_corregi
 pub const MIGRACION_006: &str = include_str!("../migrations/0006_tipo_pago.sql");
 pub const MIGRACION_007: &str = include_str!("../migrations/0007_configuracion.sql");
 pub const MIGRACION_008: &str = include_str!("../migrations/0008_acciones_log_nuevas.sql");
+pub const MIGRACION_009: &str =
+    include_str!("../migrations/0009_facturacion_electronica.sql");
 
 fn configurar(conn: &Connection) -> Result<(), AppError> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -54,6 +56,9 @@ fn migrar(conn: &Connection) -> Result<(), AppError> {
     }
     if version < 8 {
         conn.execute_batch(MIGRACION_008)?;
+    }
+    if version < 9 {
+        conn.execute_batch(MIGRACION_009)?;
     }
     if version < VERSION_ESQUEMA {
         conn.pragma_update(None, "user_version", VERSION_ESQUEMA)?;

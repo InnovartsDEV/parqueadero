@@ -135,7 +135,8 @@ fn construir_reporte_recaudo(
                 i.placa, i.tipo_vehiculo, i.parqueadero, s.modalidad,
                 s.horas_cobradas, s.valor_tarifa, s.total, s.tipo_pago,
                 COALESCE(u.email, ''), u.cedula, u.nombre_completo,
-                ui.nombre_completo, ui.cedula
+                ui.nombre_completo, ui.cedula,
+                s.factura_electronica, s.factura_identificacion, s.factura_correo
          FROM salidas s
          JOIN ingresos i ON i.id = s.ingreso_id
          JOIN usuarios u ON u.id = s.registrado_por
@@ -179,6 +180,9 @@ fn construir_reporte_recaudo(
                 fila.get::<_, String>(15)?,
                 fila.get::<_, String>(16)?,
                 fila.get::<_, String>(17)?,
+                fila.get::<_, i64>(18)?,
+                fila.get::<_, Option<String>>(19)?,
+                fila.get::<_, Option<String>>(20)?,
             ))
         },
     )?;
@@ -205,6 +209,9 @@ fn construir_reporte_recaudo(
             usuario_nombre,
             usuario_ingreso_nombre,
             usuario_ingreso_cedula,
+            factura_electronica,
+            factura_identificacion,
+            factura_correo,
         ) = fila?;
         if salida_en.len() < 19 {
             return Err(AppError::interno());
@@ -229,6 +236,9 @@ fn construir_reporte_recaudo(
             valor_tarifa,
             total,
             tipo_pago: parse_tipo_pago_bd(&tipo_pago)?,
+            factura_electronica: factura_electronica != 0,
+            factura_identificacion,
+            factura_correo,
             usuario_correo,
             usuario_cedula,
             usuario_nombre,
@@ -391,6 +401,9 @@ fn csv_recaudo(reporte: &ReporteRecaudoDto) -> Result<String, AppError> {
             "valor_tarifa",
             "total",
             "tipo_pago",
+            "factura_electronica",
+            "factura_identificacion",
+            "factura_correo",
             "usuario_correo",
             "usuario_cedula",
         ])
@@ -410,6 +423,9 @@ fn csv_recaudo(reporte: &ReporteRecaudoDto) -> Result<String, AppError> {
                 salida.valor_tarifa.to_string(),
                 salida.total.to_string(),
                 salida.tipo_pago.as_str().to_string(),
+                if salida.factura_electronica { "SI" } else { "NO" }.to_string(),
+                salida.factura_identificacion.clone().unwrap_or_default(),
+                salida.factura_correo.clone().unwrap_or_default(),
                 salida.usuario_correo.clone(),
                 salida.usuario_cedula.clone(),
             ])

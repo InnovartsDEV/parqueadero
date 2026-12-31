@@ -13,7 +13,9 @@ use crate::services::tiquetes::{
     construir_tiquete_salida, obtener_tiquete, DatosTiqueteSalida,
 };
 use crate::tiempo::{formatear_bd, formatear_duracion, parsear_bd, Reloj};
-use crate::validation::{normalizar_placa, parse_tipo_pago, requerido, validar_placa};
+use crate::validation::{
+    normalizar_placa, parse_tipo_pago, requerido, validar_email, validar_placa,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub const MENSAJE_PLACAS_NO_COINCIDEN: &str = "Las placas no coinciden";
@@ -97,7 +99,7 @@ fn obtener_salida_por_ingreso(
                     i.ingreso_en, s.salida_en, s.segundos_permanencia, s.minutos_permanencia,
                     s.modalidad, s.valor_tarifa, s.horas_cobradas, s.total, s.tipo_pago,
                     u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil,
-                    t.id, t.estado
+                    t.id, t.estado, s.factura_electronica, s.factura_identificacion, s.factura_correo
              FROM salidas s
              JOIN ingresos i ON i.id = s.ingreso_id
              JOIN usuarios u ON u.id = s.registrado_por
@@ -129,6 +131,9 @@ fn obtener_salida_por_ingreso(
                     fila.get::<_, String>(20)?,
                     fila.get::<_, String>(21)?,
                     fila.get::<_, String>(22)?,
+                    fila.get::<_, i64>(23)?,
+                    fila.get::<_, Option<String>>(24)?,
+                    fila.get::<_, Option<String>>(25)?,
                 ))
             },
         )
@@ -158,6 +163,9 @@ fn obtener_salida_por_ingreso(
         perfil,
         tiquete_id,
         tiquete_estado,
+        factura_electronica,
+        factura_identificacion,
+        factura_correo,
     )) = fila
     else {
         return Ok(None);
@@ -180,6 +188,9 @@ fn obtener_salida_por_ingreso(
         horas_cobradas,
         total,
         tipo_pago: parse_tipo_pago_bd(&tipo_pago)?,
+        factura_electronica: factura_electronica != 0,
+        factura_identificacion,
+        factura_correo,
         registrado_por: UsuarioRef {
             id: uid,
             tipo_documento,
@@ -450,18 +461,63 @@ pub fn confirmar_pago_y_salida(
         }
     };
 
+    let (factura_electronica, factura_identificacion, factura_correo) = if input.factura_electronica {
+        let identificacion = requerido(
+            input.factura_identificacion.as_deref().unwrap_or(""),
+            "factura_identificacion",
+            "El número de identificación (CC o NIT) es obligatorio para facturación electrónica.",
+        )?;
+        let identificacion: String = identificacion
+            .chars()
+            .filter(|caracter| !caracter.is_whitespace())
+            .flat_map(|caracter| caracter.to_uppercase())
+            .collect();
+        if !(5..=20).contains(&identificacion.len())
+            || !identificacion
+                .chars()
+                .all(|caracter| caracter.is_ascii_alphanumeric() || caracter == '-')
+        {
+            return Err(AppError::campo(
+                "IDENTIFICACION_INVALIDA",
+                "Ingrese un número de identificación válido (CC o NIT).",
+                "factura_identificacion",
+            ));
+        }
+        let correo = validar_email(input.factura_correo.as_deref().unwrap_or("")).map_err(|_| {
+            AppError::campo(
+                "CORREO_INVALIDO",
+                "Ingrese un correo electrónico válido para facturación electrónica.",
+                "factura_correo",
+            )
+        })?;
+        (true, Some(identificacion), Some(correo))
+    } else {
+        (false, None, None)
+    };
+
+    let factura_log = if factura_electronica {
+        format!(
+            " Factura electrónica: SI (identificación {}, correo {}).",
+            factura_identificacion.as_deref().unwrap_or(""),
+            factura_correo.as_deref().unwrap_or("")
+        )
+    } else {
+        " Factura electrónica: NO.".to_string()
+    };
+
     let detalle_pago = if resultado.total == 0 {
         format!(
-            "Ingreso {} (placa {}): salida sin cobro (permanencia menor a 15 minutos o tarifa $0).",
-            ingreso.codigo, ingreso.placa
+            "Ingreso {} (placa {}): salida sin cobro (permanencia menor a 15 minutos o tarifa $0). Tipo de pago: {}.{}",
+            ingreso.codigo, ingreso.placa, tipo_pago.as_str(), factura_log
         )
     } else {
         format!(
-            "Ingreso {} (placa {}): pago confirmado por {} ({}).",
+            "Ingreso {} (placa {}): pago confirmado por {} ({}).{}",
             ingreso.codigo,
             ingreso.placa,
             crate::tiempo::formatear_pesos(resultado.total),
-            tipo_pago.as_str()
+            tipo_pago.as_str(),
+            factura_log
         )
     };
     registrar_log(
@@ -477,8 +533,9 @@ pub fn confirmar_pago_y_salida(
     tx.execute(
         "INSERT INTO salidas
            (id, codigo, ingreso_id, salida_en, registrado_por, modalidad, valor_tarifa,
-            segundos_permanencia, minutos_permanencia, horas_cobradas, total, tipo_pago, creado_en)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?4)",
+            segundos_permanencia, minutos_permanencia, horas_cobradas, total, tipo_pago,
+            factura_electronica, factura_identificacion, factura_correo, creado_en)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?4)",
         params![
             salida_id,
             salida_codigo,
@@ -491,7 +548,10 @@ pub fn confirmar_pago_y_salida(
             resultado.minutos_permanencia,
             resultado.horas_cobradas,
             resultado.total,
-            tipo_pago.as_str()
+            tipo_pago.as_str(),
+            if factura_electronica { 1 } else { 0 },
+            factura_identificacion,
+            factura_correo
         ],
     )?;
 
@@ -509,6 +569,9 @@ pub fn confirmar_pago_y_salida(
         horas_cobradas: resultado.horas_cobradas,
         total: resultado.total,
         tipo_pago,
+        factura_electronica,
+        factura_identificacion: factura_identificacion.as_deref(),
+        factura_correo: factura_correo.as_deref(),
         actor: &actor,
     });
     let tiquete_id = nuevo_id();
@@ -531,7 +594,7 @@ pub fn confirmar_pago_y_salida(
         &ahora_bd,
         AccionLog::SalidaRegistrada,
         format!(
-            "Salida {} registrada para ingreso {}: placa {}, tipo {}, parqueadero {}, permanencia {} ({}), horas cobradas {}, total {}, tiquete {}.",
+            "Salida {} registrada para ingreso {}: placa {}, tipo {}, parqueadero {}, permanencia {} ({}), horas cobradas {}, total {}, tipo de pago {}, tiquete {}.{}",
             salida_codigo,
             ingreso.codigo,
             ingreso.placa,
@@ -541,7 +604,9 @@ pub fn confirmar_pago_y_salida(
             resultado.segundos_permanencia,
             resultado.horas_cobradas,
             crate::tiempo::formatear_pesos(resultado.total),
-            salida_codigo
+            tipo_pago.as_str(),
+            salida_codigo,
+            factura_log
         ),
     )?;
 
