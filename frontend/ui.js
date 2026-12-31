@@ -85,6 +85,7 @@
     vehicles: null,
     historyTipo: '',
     historyQuery: '',
+    historyDate: '',
     patioVehiculos: [],
     patioQuery: '',
     patioSort: 'reciente',
@@ -412,7 +413,7 @@
 
   function showView(name, { focus = false, writeHash = false } = {}) {
     if (!name) name = 'registro';
-    if ((name === 'historial' || name === 'tarifas') && !isAdminActor()) {
+    if ((name === 'tarifas' || name === 'logs') && !isAdminActor()) {
       name = state.actor ? 'entrada' : 'registro';
       writeHash = true;
     }
@@ -680,7 +681,7 @@
 
   function updateAdminNav() {
     const admin = isAdminActor();
-    $$('a[href="#/historial"], a[href="#/tarifas"]').forEach((link) => {
+    $$('a[href="#/tarifas"], a[href="#/logs"]').forEach((link) => {
       link.hidden = !admin;
     });
   }
@@ -804,7 +805,7 @@
       try { window.localStorage.setItem(ACTOR_KEY, state.actor.id); } catch (error) { /* sin almacenamiento */ }
     }
     applyActorToUI();
-    if ((currentView === 'historial' || currentView === 'tarifas') && !isAdminActor()) {
+    if ((currentView === 'tarifas' || currentView === 'logs') && !isAdminActor()) {
       showView(state.actor ? 'entrada' : 'registro', { writeHash: true });
     }
 
@@ -1847,15 +1848,27 @@
     state.lastFiltered = rows;
   }
 
+  function historyDateISO() {
+    const today = todayISO();
+    const chosen = state.historyDate || today;
+    return chosen > today ? today : chosen;
+  }
+
+  function historyDateLabel(iso) {
+    const parts = String(iso || '').split('-');
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : String(iso || '');
+  }
+
   function renderHistory() {
     const report = state.report;
     if (!report) return;
+    const fecha = historyDateISO();
     $('#historyTotal').textContent = fmtMiles(report.total_recaudado);
     const count = report.cantidad_salidas;
     const promedio = count > 0 ? Math.round(report.total_recaudado / count) : 0;
     $('#historySub').innerHTML = `${count} salida${count === 1 ? '' : 's'} cobrada${count === 1 ? '' : 's'} <span class="dot-sep" aria-hidden="true">·</span> Ticket promedio <strong>${escapeHtml(fmtPesos(promedio))}</strong>`;
     $('#historyLedgerTotal').textContent = fmtPesos(report.total_recaudado);
-    $('#historyNote').textContent = `Incluye las salidas registradas hoy (${todayISO()}) según la hora local del equipo.`;
+    $('#historyNote').textContent = `Incluye las salidas registradas el ${historyDateLabel(fecha)} según la hora local del equipo.`;
 
     const enPatio = state.vehicles ? state.vehicles.en_patio : 0;
     $('#historyInPatio').textContent = String(enPatio);
@@ -1872,7 +1885,7 @@
 
     const ledger = $('#historyLedger');
     if (!groups.size) {
-      ledger.innerHTML = '<div class="ledger__row"><span class="ledger__label">Sin movimientos hoy</span><strong>$ 0</strong></div>';
+      ledger.innerHTML = '<div class="ledger__row"><span class="ledger__label">Sin movimientos en la fecha</span><strong>$ 0</strong></div>';
     } else {
       const marks = ['ledger__mark--cash', 'ledger__mark--transfer', 'ledger__mark--validation', 'ledger__mark--cash'];
       ledger.innerHTML = Array.from(groups.entries()).map(([label, data], index) => `
@@ -1892,11 +1905,18 @@
       $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="8">Selecciona un operador en Registro.</td></tr>';
       return;
     }
+    const fecha = historyDateISO();
+    state.historyDate = fecha;
+    const dateInput = $('#historyDate');
+    if (dateInput) {
+      dateInput.max = todayISO();
+      dateInput.value = fecha;
+    }
     try {
       const [report, vehicles] = await Promise.all([
         call('generar_reporte_recaudo', {
           actor_id: state.actor.id,
-          filtros: { desde: todayISO(), hasta: todayISO() }
+          filtros: { desde: fecha, hasta: fecha }
         }),
         call('generar_reporte_vehiculos', {
           actor_id: state.actor.id,
@@ -1932,6 +1952,29 @@
   }
 
   function initHistory() {
+    state.historyDate = todayISO();
+    const dateInput = $('#historyDate');
+    if (dateInput) {
+      dateInput.value = state.historyDate;
+      dateInput.max = todayISO();
+      dateInput.addEventListener('change', () => {
+        const today = todayISO();
+        dateInput.max = today;
+        const value = dateInput.value;
+        if (!value) {
+          dateInput.value = state.historyDate || today;
+          return;
+        }
+        if (value > today) {
+          showToast('No se puede consultar el historial de una fecha futura.', 'error');
+          dateInput.value = state.historyDate || today;
+          return;
+        }
+        state.historyDate = value;
+        loadHistory();
+      });
+    }
+
     const search = $('#historySearch');
     if (search) {
       search.addEventListener('input', () => {
@@ -1983,10 +2026,11 @@
           return;
         }
         exportButton.disabled = true;
+        const fecha = historyDateISO();
         try {
           const archivo = await call('exportar_reporte_recaudo', {
             actor_id: state.actor.id,
-            filtros: { desde: todayISO(), hasta: todayISO() }
+            filtros: { desde: fecha, hasta: fecha }
           });
           const saved = await saveFile(archivo.nombre_archivo, archivo.contenido, archivo.mime);
           if (saved) showToast(`CSV exportado (${archivo.total_registros} registros).`, 'ok');

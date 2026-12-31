@@ -514,12 +514,18 @@
               <span data-current-date>Miércoles 30 de diciembre</span>
             </p>
             <h1 id="historialTitle">Historial del día</h1>
-            <p class="pagehead__lede">Cada salida cobrada hoy según la hora local del equipo, con su tiempo y su valor.</p>
+            <p class="pagehead__lede">Cada salida cobrada según la fecha seleccionada y la hora local del equipo, con su tiempo y su valor.</p>
           </div>
-          <button type="button" class="btn btn--outline" id="exportCsv">
-            <svg class="ico" aria-hidden="true"><use href="#i-download-simple"></use></svg>
-            Exportar CSV
-          </button>
+          <div class="history-actions">
+            <div class="field history-date-field">
+              <label for="historyDate">Fecha del historial</label>
+              <input class="input" type="date" id="historyDate" name="historyDate" aria-label="Fecha del historial">
+            </div>
+            <button type="button" class="btn btn--outline" id="exportCsv">
+              <svg class="ico" aria-hidden="true"><use href="#i-download-simple"></use></svg>
+              Exportar CSV
+            </button>
+          </div>
         </header>
 
         <div class="closing-grid">

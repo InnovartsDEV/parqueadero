@@ -1373,3 +1373,25 @@ a.stay-ticket {
 #exitActorInfo {
   margin-top: 2px;
 }
+
+/* Selector de fecha en Historial del día */
+.history-actions {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.history-date-field {
+  gap: 4px;
+}
+
+.history-date-field .input {
+  height: 44px;
+  min-width: 170px;
+}
+
+.history-actions > .btn {
+  min-height: 44px;
+  height: 44px;
+}
