@@ -7,7 +7,7 @@ use crate::models::{
     TipoVehiculo, UsuarioRef,
 };
 use crate::services::tiquetes::{construir_tiquete_ingreso, obtener_tiquete};
-use crate::tiempo::{formatear_bd, Reloj};
+use crate::tiempo::{formatear_bd, parsear_bd, Reloj};
 use crate::validation::{parse_parqueadero, parse_tipo_vehiculo, validar_placa};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -152,6 +152,32 @@ pub fn registrar_ingreso(
 
     let ahora = reloj.ahora();
     let ahora_bd = formatear_bd(ahora);
+    let ingreso_fecha = match input
+        .ingreso_en
+        .as_deref()
+        .map(str::trim)
+        .filter(|texto| !texto.is_empty())
+    {
+        Some(texto) => {
+            let fecha = parsear_bd(texto).map_err(|_| {
+                AppError::campo(
+                    "FECHA_INVALIDA",
+                    "La hora de entrada debe tener formato YYYY-MM-DD HH:MM:SS.",
+                    "ingreso_en",
+                )
+            })?;
+            if fecha > ahora {
+                return Err(AppError::campo(
+                    "FECHA_FUTURA",
+                    "La hora de entrada no puede ser futura.",
+                    "ingreso_en",
+                ));
+            }
+            fecha
+        }
+        None => ahora,
+    };
+    let ingreso_bd = formatear_bd(ingreso_fecha);
     let alerta = if abiertos > 0 {
         registrar_log(
             &tx,
@@ -168,19 +194,20 @@ pub fn registrar_ingreso(
     };
 
     let ingreso_id = nuevo_id();
-    let codigo = generar_codigo_unico(&tx, "ingresos", "ING", ahora)?;
+    let codigo = generar_codigo_unico(&tx, "ingresos", "ING", ingreso_fecha)?;
     tx.execute(
         "INSERT INTO ingresos
            (id, codigo, placa, tipo_vehiculo, parqueadero, ingreso_en, registrado_por, creado_en)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             ingreso_id,
             codigo,
             placa,
             tipo_vehiculo.as_str(),
             parqueadero.as_str(),
-            ahora_bd,
-            actor.id
+            ingreso_bd,
+            actor.id,
+            ahora_bd
         ],
     )?;
 
@@ -189,7 +216,7 @@ pub fn registrar_ingreso(
         &placa,
         tipo_vehiculo,
         parqueadero,
-        &ahora_bd,
+        &ingreso_bd,
         &actor,
     );
     let tiquete_id = nuevo_id();

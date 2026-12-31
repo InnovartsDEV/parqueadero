@@ -264,6 +264,8 @@ pub struct RegistrarIngresoInput {
     pub placa: String,
     pub tipo_vehiculo: String,
     pub parqueadero: String,
+    #[serde(default)]
+    pub ingreso_en: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

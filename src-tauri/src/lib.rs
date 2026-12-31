@@ -6,10 +6,20 @@ use tauri_plugin_dialog::DialogExt;
 /// Abre el diálogo nativo para elegir dónde guardar el archivo exportado.
 #[tauri::command]
 async fn elegir_ruta_guardado(app: tauri::AppHandle, nombre: String) -> Option<String> {
+    let extension = nombre
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let (label, ext) = if extension == "xlsx" {
+        ("Excel", "xlsx")
+    } else {
+        ("CSV", "csv")
+    };
     app.dialog()
         .file()
         .set_file_name(&nombre)
-        .add_filter("CSV", &["csv"])
+        .add_filter(label, &[ext])
         .blocking_save_file()
         .and_then(|archivo| archivo.into_path().ok())
         .map(|ruta| ruta.to_string_lossy().into_owned())
@@ -19,6 +29,16 @@ async fn elegir_ruta_guardado(app: tauri::AppHandle, nombre: String) -> Option<S
 #[tauri::command]
 fn guardar_archivo(ruta: String, contenido: String) -> Result<(), String> {
     std::fs::write(&ruta, contenido).map_err(|error| format!("No se pudo guardar el archivo: {error}"))
+}
+
+/// Guarda un archivo binario (por ejemplo la plantilla XLSX) desde base64.
+#[tauri::command]
+fn guardar_archivo_base64(ruta: String, contenido_base64: String) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let bytes = STANDARD
+        .decode(contenido_base64)
+        .map_err(|error| format!("El archivo no tiene un formato válido: {error}"))?;
+    std::fs::write(&ruta, bytes).map_err(|error| format!("No se pudo guardar el archivo: {error}"))
 }
 
 /// Base portable: `garita.db` junto al ejecutable cuando la carpeta permite escribir.
@@ -55,6 +75,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             elegir_ruta_guardado,
             guardar_archivo,
+            guardar_archivo_base64,
             tauri_commands::listar_actores_disponibles,
             tauri_commands::listar_tipos_documento,
             tauri_commands::obtener_catalogo,

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="app-shell.css">
   <script src="html2canvas.min.js" defer></script>
   <script src="qrcode.js" defer></script>
+  <script src="xlsx.full.min.js" defer></script>
   <script src="ui.js" defer></script>
 </head>
 <body>
@@ -217,6 +218,17 @@
             <h1 id="entradaTitle">Registrar entrada</h1>
             <p class="pagehead__lede">Registra quién autoriza el ingreso y los datos del vehículo. Toma menos de un minuto.</p>
           </div>
+          <div class="entry-actions">
+            <button type="button" class="btn btn--outline" id="downloadTemplate">
+              <svg class="ico" aria-hidden="true"><use href="#i-download-simple"></use></svg>
+              Descargar plantilla
+            </button>
+            <button type="button" class="btn btn--outline" id="importExcel">
+              <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+              Importar Excel
+            </button>
+            <input type="file" id="importExcelFile" accept=".xlsx,.xls,.csv" hidden>
+          </div>
         </header>
 
         <section class="panel entry-panel" aria-labelledby="entryTitle">
@@ -226,6 +238,7 @@
               <h2 id="entryTitle">Datos del ingreso</h2>
             </div>
           </header>
+          <p class="field__hint entry-import-status" id="entryImportStatus" role="status" hidden></p>
 
           <form id="entryForm" class="entry-form" novalidate>
             <fieldset class="form-block">
@@ -766,7 +779,7 @@
     <div class="modal__card receipt" role="document">
       <div class="receipt__head">
         <div>
-          <p class="modal__eyebrow">Parqueadero Parque La Marina · Tiquete</p>
+          <p class="modal__eyebrow">Parqueadero de la marina · Tiquete</p>
           <h2 id="receiptTitle">Tiquete</h2>
         </div>
         <button type="button" class="iconbtn" data-close-receipt aria-label="Cerrar tiquete">

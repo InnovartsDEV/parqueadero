@@ -16,4 +16,5 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-printer = "2.1.0"
+base64 = "0.21"
 garita_backend = { path = "../backend", features = ["tauri"] }

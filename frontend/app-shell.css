@@ -33,6 +33,32 @@ body {
   flex: none;
 }
 
+.entry-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+.entry-actions > .btn {
+  min-height: 44px;
+}
+
+.entry-import-status {
+  margin: -8px 0 16px;
+  white-space: pre-line;
+}
+
+.entry-import-status.is-error {
+  color: #B42318;
+}
+
+.entry-import-status.is-ok {
+  color: #067647;
+}
+
 /* ==========================================================================
    Sidebar
    ========================================================================== */

@@ -84,6 +84,7 @@ fn input_ingreso(placa: &str, tipo: &str, parque: &str) -> RegistrarIngresoInput
         placa: placa.to_string(),
         tipo_vehiculo: tipo.to_string(),
         parqueadero: parque.to_string(),
+        ingreso_en: None,
     }
 }
 

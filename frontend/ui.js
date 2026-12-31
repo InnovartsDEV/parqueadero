@@ -41,9 +41,9 @@
   };
 
   const RECEIPT_BUSINESS = {
-    name: 'Parqueadero Parque La Marina',
+    name: 'Parqueadero de la marina',
     address: 'Cl. 30, Cartagena de Indias, Bolívar',
-    schedule: 'LUNES A DOMINGO 6 AM - 10 PM'
+    schedule: '24 HORAS'
   };
 
   const RECEIPT_RATES = {
@@ -1691,6 +1691,326 @@
     syncPlateCheck();
   }
 
+  const ENTRY_IMPORT_HEADERS = ['Tipo de vehiculo', 'Placa', 'Parque', 'Hora de entrada'];
+
+  function normalizeImportText(value) {
+    return String(value == null ? '' : value)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, ' ');
+  }
+
+  function parseImportTime(hourText, minuteText, secondText, ampmText) {
+    let hours = Number(hourText);
+    const minutes = Number(minuteText);
+    const seconds = Number(secondText || 0);
+    if (!Number.isInteger(hours) || !Number.isInteger(minutes) || !Number.isInteger(seconds)) return null;
+    if (minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59) return null;
+    if (ampmText) {
+      if (hours < 1 || hours > 12) return null;
+      const isPm = /^p/i.test(ampmText.trim());
+      if (hours === 12) hours = 0;
+      if (isPm) hours += 12;
+    }
+    if (hours < 0 || hours > 23) return null;
+    return { hours, minutes, seconds };
+  }
+
+  function parseImportDateTime(value) {
+    const now = new Date();
+    const today = () => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const time = { hours: value.getHours(), minutes: value.getMinutes(), seconds: value.getSeconds() };
+      if (value.getFullYear() < 1902) {
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate(), time.hours, time.minutes, time.seconds);
+      }
+      return new Date(value.getFullYear(), value.getMonth(), value.getDate(), time.hours, time.minutes, time.seconds);
+    }
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const daySerial = Math.floor(value);
+      let seconds = Math.round((value - daySerial) * 86400);
+      let extraDay = 0;
+      if (seconds >= 86400) {
+        seconds = 0;
+        extraDay = 1;
+      }
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const secs = seconds % 60;
+      if (daySerial <= 0) {
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, secs);
+      }
+      const epoch = new Date(Date.UTC(1899, 11, 30) + (daySerial + extraDay) * 86400000);
+      return new Date(epoch.getUTCFullYear(), epoch.getUTCMonth(), epoch.getUTCDate(), hours, minutes, secs);
+    }
+
+    if (typeof value !== 'string') return null;
+    const text = value.trim();
+    if (!text) return null;
+
+    let match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/i.exec(text);
+    if (match) {
+      const time = parseImportTime(match[1], match[2], match[3], match[4]);
+      if (!time) return null;
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate(), time.hours, time.minutes, time.seconds);
+    }
+
+    match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/i.exec(text);
+    if (match) {
+      const day = Number(match[1]);
+      const month = Number(match[2]);
+      let year = Number(match[3]);
+      if (year < 100) year += 2000;
+      const time = parseImportTime(match[4], match[5], match[6], match[7]);
+      if (!time || month < 1 || month > 12 || day < 1 || day > 31) return null;
+      const date = new Date(year, month - 1, day, time.hours, time.minutes, time.seconds);
+      if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+      return date;
+    }
+
+    match = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const time = parseImportTime(match[4], match[5], match[6], '');
+      if (!time || month < 1 || month > 12 || day < 1 || day > 31) return null;
+      const date = new Date(year, month - 1, day, time.hours, time.minutes, time.seconds);
+      if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+      return date;
+    }
+
+    return null;
+  }
+
+  function toBackendDateTime(date) {
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+  }
+
+  function normalizeImportVehicleType(value) {
+    const text = normalizeImportText(value).replace(/[^a-z]/g, '');
+    if (['vehiculo', 'carro', 'auto', 'automovil', 'camioneta'].includes(text)) return 'VEHICULO';
+    if (['moto', 'motocicleta'].includes(text)) return 'MOTO';
+    return '';
+  }
+
+  function normalizeImportPark(value) {
+    const text = String(value == null ? '' : value)
+      .trim()
+      .toUpperCase()
+      .replace(/^(PARQUEADERO|PARQUE)\s*/, '');
+    return text === 'A' || text === 'B' ? text : '';
+  }
+
+  function parseEntryImportRows(rows) {
+    const errors = [];
+    const entries = [];
+    if (!Array.isArray(rows) || !rows.length) {
+      return { entries, errors: ['El archivo está vacío.'] };
+    }
+    const header = (rows[0] || []).map(normalizeImportText);
+    const findColumn = (names) => header.findIndex((item) => names.includes(item));
+    const colTipo = findColumn(['tipo de vehiculo', 'tipo vehiculo', 'tipo']);
+    const colPlaca = findColumn(['placa']);
+    const colParque = findColumn(['parque', 'parqueadero']);
+    const colHora = findColumn(['hora de entrada', 'hora entrada', 'hora']);
+
+    if (colTipo < 0 || colPlaca < 0 || colParque < 0 || colHora < 0) {
+      errors.push('El archivo debe tener las columnas: Tipo de vehiculo, Placa, Parque y Hora de entrada.');
+      return { entries, errors };
+    }
+
+    for (let index = 1; index < rows.length; index += 1) {
+      const row = rows[index] || [];
+      if (!row.some((cell) => cell !== '' && cell != null)) continue;
+      const rowNumber = index + 1;
+
+      const tipo = normalizeImportVehicleType(row[colTipo]);
+      if (!tipo) {
+        errors.push(`Fila ${rowNumber}: tipo de vehículo inválido (usa VEHICULO o MOTO).`);
+      }
+
+      const placa = normalizePlate(row[colPlaca]);
+      if (placa.length < 5 || placa.length > 8) {
+        errors.push(`Fila ${rowNumber}: placa inválida.`);
+      }
+
+      const parqueadero = normalizeImportPark(row[colParque]);
+      if (!parqueadero) {
+        errors.push(`Fila ${rowNumber}: parque inválido (usa A o B).`);
+      }
+
+      const ingreso = parseImportDateTime(row[colHora]);
+      let ingresoFuturo = false;
+      if (!ingreso) {
+        errors.push(`Fila ${rowNumber}: hora de entrada inválida.`);
+      } else if (ingreso.getTime() > Date.now() + 1000) {
+        ingresoFuturo = true;
+        errors.push(`Fila ${rowNumber}: la hora de entrada no puede ser futura.`);
+      }
+
+      if (tipo && placa.length >= 5 && placa.length <= 8 && parqueadero && ingreso && !ingresoFuturo) {
+        entries.push({
+          rowNumber,
+          placa,
+          tipo_vehiculo: tipo,
+          parqueadero,
+          ingreso_en: toBackendDateTime(ingreso)
+        });
+      }
+    }
+
+    if (!entries.length && !errors.length) {
+      errors.push('El archivo no tiene filas para importar.');
+    }
+    return { entries, errors };
+  }
+
+  function setEntryImportStatus(message, kind = '') {
+    const node = $('#entryImportStatus');
+    if (!node) return;
+    node.textContent = message || '';
+    node.hidden = !message;
+    node.classList.toggle('is-error', kind === 'error');
+    node.classList.toggle('is-ok', kind === 'ok');
+  }
+
+  async function downloadEntryTemplate() {
+    const XLSX = window.XLSX;
+    if (!XLSX) {
+      showToast('No se pudo cargar el generador de Excel.', 'error');
+      return;
+    }
+    const button = $('#downloadTemplate');
+    if (button) button.disabled = true;
+    try {
+      const workbook = XLSX.utils.book_new();
+      const data = XLSX.utils.aoa_to_sheet([ENTRY_IMPORT_HEADERS]);
+      data['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(workbook, data, 'Datos');
+
+      const help = XLSX.utils.aoa_to_sheet([
+        ['Instrucciones'],
+        ['1. Escribe una fila por vehículo en la hoja Datos.'],
+        ['2. Tipo de vehiculo: VEHICULO o MOTO.'],
+        ['3. Placa: sin espacios (ejemplo: ABC123).'],
+        ['4. Parque: A o B.'],
+        ['5. Hora de entrada: HH:MM o HH:MM:SS. Si necesitas otra fecha usa DD/MM/AAAA HH:MM.'],
+        ['Ejemplo:'],
+        ENTRY_IMPORT_HEADERS,
+        ['VEHICULO', 'ABC123', 'A', '08:30'],
+        ['MOTO', 'XYZ789', 'B', '14:45:00']
+      ]);
+      help['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(workbook, help, 'Instrucciones');
+
+      const bytes = new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }));
+      const saved = await saveBinaryFile(
+        'plantilla_importacion_entradas.xlsx',
+        bytes,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      if (saved) showToast('Plantilla descargada.', 'ok');
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function handleEntryImportFile(file) {
+    if (!file) return;
+    if (!state.actor) {
+      showToast('Registra el operador del turno para importar.', 'error');
+      return;
+    }
+    const XLSX = window.XLSX;
+    if (!XLSX) {
+      showToast('No se pudo cargar el lector de Excel.', 'error');
+      return;
+    }
+    const importButton = $('#importExcel');
+    const templateButton = $('#downloadTemplate');
+    if (importButton) importButton.disabled = true;
+    if (templateButton) templateButton.disabled = true;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const sheetName = workbook.SheetNames.includes('Datos') ? 'Datos' : workbook.SheetNames[0];
+      const sheet = workbook.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+      const { entries, errors } = parseEntryImportRows(rows);
+      if (errors.length) {
+        const shown = errors.slice(0, 10).join('\n');
+        const extra = errors.length > 10 ? `\n... y ${errors.length - 10} errores más` : '';
+        setEntryImportStatus(`${shown}${extra}`, 'error');
+        showToast('El archivo tiene errores; no se importó nada.', 'error');
+        return;
+      }
+
+      let imported = 0;
+      const importErrors = [];
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        setEntryImportStatus(`Importando ${index + 1} de ${entries.length}...`);
+        try {
+          await call('registrar_ingreso', {
+            actor_id: state.actor.id,
+            input: {
+              placa: entry.placa,
+              tipo_vehiculo: entry.tipo_vehiculo,
+              parqueadero: entry.parqueadero,
+              ingreso_en: entry.ingreso_en
+            }
+          });
+          imported += 1;
+        } catch (error) {
+          importErrors.push(`Fila ${entry.rowNumber}: ${errorMessage(error)}`);
+        }
+      }
+
+      await refreshCounts();
+      if (importErrors.length) {
+        const shown = importErrors.slice(0, 10).join('\n');
+        const extra = importErrors.length > 10 ? `\n... y ${importErrors.length - 10} errores más` : '';
+        setEntryImportStatus(`Importados ${imported} de ${entries.length}. Errores:\n${shown}${extra}`, 'error');
+        showToast(`Importados ${imported}; ${importErrors.length} con error.`, 'warning');
+      } else {
+        setEntryImportStatus(`Importados ${imported} ingresos correctamente.`, 'ok');
+        showToast(`Importados ${imported} ingresos.`, 'ok');
+      }
+    } catch (error) {
+      setEntryImportStatus(errorMessage(error), 'error');
+      showToast(errorMessage(error), 'error');
+    } finally {
+      if (importButton) importButton.disabled = false;
+      if (templateButton) templateButton.disabled = false;
+      const input = $('#importExcelFile');
+      if (input) input.value = '';
+    }
+  }
+
+  function initEntryImport() {
+    const templateButton = $('#downloadTemplate');
+    const importButton = $('#importExcel');
+    const fileInput = $('#importExcelFile');
+    if (templateButton) {
+      templateButton.addEventListener('click', () => downloadEntryTemplate());
+    }
+    if (importButton && fileInput) {
+      importButton.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files && fileInput.files[0];
+        handleEntryImportFile(file);
+      });
+    }
+  }
+
   function initEntryForm() {
     const form = $('#entryForm');
     if (!form) return;
@@ -2187,7 +2507,7 @@
       : `Valor por hora: ${fmtPesos(salida.valor_tarifa)}`;
     return [
       line,
-      '      PARQUEADERO PARQUE LA MARINA',
+      '      Parqueadero de la marina',
       `      ${RECEIPT_BUSINESS.address}`,
       '         TIQUETE DE SALIDA',
       line,
@@ -2363,6 +2683,25 @@
       return true;
     }
     const blob = new Blob([contenido], { type: mime || 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = nombre;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return true;
+  }
+
+  async function saveBinaryFile(nombre, bytes, mime) {
+    if (hasBackend) {
+      const ruta = await call('elegir_ruta_guardado', { nombre });
+      if (!ruta) return false;
+      await call('guardar_archivo_base64', { ruta, contenido_base64: bytesToBase64(bytes) });
+      return true;
+    }
+    const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -2687,6 +3026,7 @@
     initTypeOptions();
     initEntryPlateCheck();
     initEntryForm();
+    initEntryImport();
     initPatio();
     initExit();
     initHistory();
