@@ -3,11 +3,12 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-pub const VERSION_ESQUEMA: i64 = 4;
+pub const VERSION_ESQUEMA: i64 = 5;
 pub const MIGRACION_001: &str = include_str!("../migrations/0001_init.sql");
 pub const MIGRACION_002: &str = include_str!("../migrations/0002_operador_documento.sql");
 pub const MIGRACION_003: &str = include_str!("../migrations/0003_tarifas_15_minutos.sql");
 pub const MIGRACION_004: &str = include_str!("../migrations/0004_movimientos_equivocados.sql");
+pub const MIGRACION_005: &str = include_str!("../migrations/0005_ingreso_corregido.sql");
 
 fn configurar(conn: &Connection) -> Result<(), AppError> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -38,6 +39,9 @@ fn migrar(conn: &Connection) -> Result<(), AppError> {
     }
     if version < 4 {
         conn.execute_batch(MIGRACION_004)?;
+    }
+    if version < 5 {
+        conn.execute_batch(MIGRACION_005)?;
     }
     if version < VERSION_ESQUEMA {
         conn.pragma_update(None, "user_version", VERSION_ESQUEMA)?;

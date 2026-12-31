@@ -22,6 +22,7 @@ pub enum AccionLog {
     ReporteExportado,
     IngresoMarcadoEquivocado,
     SalidaMarcadaEquivocada,
+    IngresoCorregido,
 }
 
 impl AccionLog {
@@ -45,6 +46,7 @@ impl AccionLog {
             Self::ReporteExportado => "REPORTE_EXPORTADO",
             Self::IngresoMarcadoEquivocado => "INGRESO_MARCADO_EQUIVOCADO",
             Self::SalidaMarcadaEquivocada => "SALIDA_MARCADA_EQUIVOCADA",
+            Self::IngresoCorregido => "INGRESO_CORREGIDO",
         }
     }
 }
@@ -79,7 +81,8 @@ fn ubicacion_log(accion: &str, detalle: &str) -> String {
         "INGRESO_REGISTRADO"
         | "ALERTA_INGRESO_ABIERTO"
         | "TIQUETE_INGRESO_IMPRESO"
-        | "INGRESO_MARCADO_EQUIVOCADO" => "Entrada",
+        | "INGRESO_MARCADO_EQUIVOCADO"
+        | "INGRESO_CORREGIDO" => "Entrada",
         "SELECCION_INGRESO_A_CERRAR"
         | "CONFIRMACION_PAGO"
         | "PAGO_NO_RECIBIDO"

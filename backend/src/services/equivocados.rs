@@ -2,8 +2,9 @@ use crate::actor::cargar_actor;
 use crate::audit::{registrar_log, AccionLog};
 use crate::error::AppError;
 use crate::ids::nuevo_id;
-use crate::models::MarcarEquivocadoInput;
+use crate::models::{CorregirIngresoInput, MarcarEquivocadoInput};
 use crate::tiempo::{formatear_bd, Reloj};
+use crate::validation::{parse_parqueadero, parse_tipo_vehiculo, validar_placa};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 fn validar_motivo(valor: &str) -> Result<String, AppError> {
@@ -90,6 +91,128 @@ pub fn marcar_ingreso_equivocado(
         AccionLog::IngresoMarcadoEquivocado,
         format!(
             "Ingreso {codigo} marcado como equivocado: placa {placa}, parqueadero {parqueadero}, motivo: {motivo}."
+        ),
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Corrige placa, tipo de vehículo o parqueadero de una entrada abierta.
+/// El ingreso conserva su id, código, hora y tiquete; solo cambian los datos
+/// corregidos y queda registrado en el log de auditoría.
+pub fn corregir_ingreso(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    actor_id: &str,
+    ingreso_id: &str,
+    input: CorregirIngresoInput,
+) -> Result<(), AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let actor = cargar_actor(&tx, actor_id)?;
+    let motivo = match input
+        .motivo
+        .as_deref()
+        .map(str::trim)
+        .filter(|texto| !texto.is_empty())
+    {
+        Some(texto) => validar_motivo(texto)?,
+        None => "Corrección de ingreso".to_string(),
+    };
+
+    let fila = tx
+        .query_row(
+            "SELECT i.codigo, i.placa, i.tipo_vehiculo, i.parqueadero,
+                    EXISTS(SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id),
+                    EXISTS(SELECT 1 FROM salidas s WHERE s.ingreso_id = i.id)
+             FROM ingresos i WHERE i.id = ?1",
+            [ingreso_id],
+            |fila| {
+                Ok((
+                    fila.get::<_, String>(0)?,
+                    fila.get::<_, String>(1)?,
+                    fila.get::<_, String>(2)?,
+                    fila.get::<_, String>(3)?,
+                    fila.get::<_, i64>(4)? != 0,
+                    fila.get::<_, i64>(5)? != 0,
+                ))
+            },
+        )
+        .optional()?;
+
+    let Some((codigo, placa_actual, tipo_actual, parque_actual, ya_equivocado, tiene_salida)) =
+        fila
+    else {
+        return Err(AppError::nuevo(
+            "INGRESO_NO_ENCONTRADO",
+            "El ingreso seleccionado no existe.",
+        ));
+    };
+    if ya_equivocado {
+        return Err(AppError::nuevo(
+            "INGRESO_YA_EQUIVOCADO",
+            "El ingreso ya fue marcado como equivocado.",
+        ));
+    }
+    if tiene_salida {
+        return Err(AppError::nuevo(
+            "INGRESO_CON_SALIDA",
+            "El ingreso ya tiene una salida registrada; no se puede corregir.",
+        ));
+    }
+
+    let nueva_placa = match input
+        .placa
+        .as_deref()
+        .map(str::trim)
+        .filter(|texto| !texto.is_empty())
+    {
+        Some(valor) => validar_placa(valor)?,
+        None => placa_actual.clone(),
+    };
+    let nuevo_tipo = match input
+        .tipo_vehiculo
+        .as_deref()
+        .map(str::trim)
+        .filter(|texto| !texto.is_empty())
+    {
+        Some(valor) => parse_tipo_vehiculo(valor)?.as_str().to_string(),
+        None => tipo_actual.clone(),
+    };
+    let nuevo_parque = match input
+        .parqueadero
+        .as_deref()
+        .map(str::trim)
+        .filter(|texto| !texto.is_empty())
+    {
+        Some(valor) => parse_parqueadero(valor)?.as_str().to_string(),
+        None => parque_actual.clone(),
+    };
+
+    if nueva_placa == placa_actual
+        && nuevo_tipo == tipo_actual
+        && nuevo_parque == parque_actual
+    {
+        return Err(AppError::nuevo(
+            "SIN_CAMBIOS",
+            "No hay cambios para guardar en el ingreso.",
+        ));
+    }
+
+    tx.execute(
+        "UPDATE ingresos
+         SET placa = ?1, tipo_vehiculo = ?2, parqueadero = ?3
+         WHERE id = ?4",
+        params![nueva_placa, nuevo_tipo, nuevo_parque, ingreso_id],
+    )?;
+
+    let ahora = formatear_bd(reloj.ahora());
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora,
+        AccionLog::IngresoCorregido,
+        format!(
+            "Ingreso {codigo} corregido: placa {placa_actual} -> {nueva_placa}, tipo {tipo_actual} -> {nuevo_tipo}, parqueadero {parque_actual} -> {nuevo_parque}, motivo: {motivo}."
         ),
     )?;
     tx.commit()?;

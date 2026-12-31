@@ -208,6 +208,18 @@ pub struct MarcarEquivocadoInput {
     pub motivo: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct CorregirIngresoInput {
+    #[serde(default)]
+    pub motivo: Option<String>,
+    #[serde(default)]
+    pub placa: Option<String>,
+    #[serde(default)]
+    pub tipo_vehiculo: Option<String>,
+    #[serde(default)]
+    pub parqueadero: Option<String>,
+}
+
 // ============================================================================
 // Parámetros (tarifas)
 // ============================================================================

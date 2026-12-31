@@ -9,7 +9,8 @@ use crate::error::AppError;
 use crate::models::{
     ActorOpcion, ActualizarParametroInput, ActualizarUsuarioInput, ArchivoExportadoDto,
     CambiarEstadoUsuarioInput, CalcularSalidaInput, CatalogoDto, ConfirmarPagoInput,
-    CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto, MarcarEquivocadoInput,
+    CorregirIngresoInput, CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto,
+    MarcarEquivocadoInput,
     OpcionCatalogoDto, ParametroDto, RegistrarIngresoInput, RegistrarOperadorInput,
     ReporteRecaudoDto, ReporteVehiculosDto, SalidaConfirmacionRespuesta, SalidaPreviewRespuesta,
     TiqueteDto, UsuarioDto,
@@ -196,6 +197,23 @@ pub fn marcar_ingreso_equivocado(
 ) -> Result<(), AppError> {
     let mut conn = conexion(&state)?;
     equivocados::marcar_ingreso_equivocado(
+        &mut conn,
+        state.reloj.as_ref(),
+        &actor_id,
+        &ingreso_id,
+        input,
+    )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn corregir_ingreso(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    ingreso_id: String,
+    input: CorregirIngresoInput,
+) -> Result<(), AppError> {
+    let mut conn = conexion(&state)?;
+    equivocados::corregir_ingreso(
         &mut conn,
         state.reloj.as_ref(),
         &actor_id,

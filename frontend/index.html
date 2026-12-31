@@ -818,12 +818,42 @@
             <option value="Cobro equivocado"></option>
             <option value="Otro error"></option>
           </datalist>
-          <p class="field__hint">No se borra el movimiento: queda marcado como equivocado, excluido de patio, historial y recaudo, y registrado en Logs.</p>
+          <p class="field__hint" id="mistakeHint">No se borra el movimiento: queda marcado como equivocado, excluido de patio, historial y recaudo, y registrado en Logs.</p>
+        </div>
+
+        <div class="field" id="mistakeCorrectionPlate" hidden>
+          <label for="mistakeNewPlate">Nueva placa</label>
+          <input class="input input--plate" id="mistakeNewPlate" name="nueva_placa" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC 123">
+          <p class="field__hint">Placa actual: <strong id="mistakeCurrentPlate"></strong></p>
+        </div>
+
+        <div class="field" id="mistakeCorrectionType" hidden>
+          <label for="mistakeNewType">Nuevo tipo de vehículo</label>
+          <div class="select-wrap">
+            <select id="mistakeNewType" name="nuevo_tipo">
+              <option value="VEHICULO">Vehículo</option>
+              <option value="MOTO">Moto</option>
+            </select>
+            <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+          </div>
+          <p class="field__hint">Tipo actual: <strong id="mistakeCurrentType"></strong></p>
+        </div>
+
+        <div class="field" id="mistakeCorrectionParking" hidden>
+          <label for="mistakeNewParking">Nuevo parqueadero</label>
+          <div class="select-wrap">
+            <select id="mistakeNewParking" name="nuevo_parqueadero">
+              <option value="A">Parqueadero A</option>
+              <option value="B">Parqueadero B</option>
+            </select>
+            <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+          </div>
+          <p class="field__hint">Parqueadero actual: <strong id="mistakeCurrentParking"></strong></p>
         </div>
 
         <div class="modal__actions">
           <button type="button" class="btn btn--quiet" data-close-mistake>Cancelar</button>
-          <button type="submit" class="btn btn--primary" id="mistakeSubmit">Marcar como equivocado</button>
+          <button type="submit" class="btn btn--primary" id="mistakeSubmit"><span id="mistakeSubmitLabel">Marcar como equivocado</span></button>
         </div>
       </form>
     </div>

@@ -70,6 +70,7 @@ pub fn run() {
             tauri_commands::confirmar_pago_y_salida,
             tauri_commands::marcar_tiquete_impreso,
             tauri_commands::marcar_ingreso_equivocado,
+            tauri_commands::corregir_ingreso,
             tauri_commands::marcar_salida_equivocada,
             tauri_commands::consultar_log,
             tauri_commands::listar_logs,

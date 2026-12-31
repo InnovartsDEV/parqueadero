@@ -36,7 +36,8 @@
     REPORTE_GENERADO: 'Reporte generado',
     REPORTE_EXPORTADO: 'Reporte exportado',
     INGRESO_MARCADO_EQUIVOCADO: 'Entrada marcada como equivocada',
-    SALIDA_MARCADA_EQUIVOCADA: 'Salida marcada como equivocada'
+    SALIDA_MARCADA_EQUIVOCADA: 'Salida marcada como equivocada',
+    INGRESO_CORREGIDO: 'Entrada corregida'
   };
 
   const RECEIPT_BUSINESS = {
@@ -786,6 +787,61 @@
     if (!dialog.open) dialog.showModal();
   }
 
+  function normalizeReasonText(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function correctionKindFor(target, motivo) {
+    if (!target || target.kind !== 'INGRESO') return null;
+    const texto = normalizeReasonText(motivo);
+    if (texto === 'placa equivocada') return 'PLACA';
+    if (texto === 'tipo de vehiculo equivocado') return 'TIPO';
+    if (texto === 'parqueadero equivocado') return 'PARQUEADERO';
+    return null;
+  }
+
+  function updateMistakeMode() {
+    const target = state.mistakeTarget;
+    if (!target) return;
+    const input = $('#mistakeReason');
+    const motivo = input ? input.value : '';
+    const kind = correctionKindFor(target, motivo);
+    state.mistakeCorrection = kind;
+
+    const plateBox = $('#mistakeCorrectionPlate');
+    const typeBox = $('#mistakeCorrectionType');
+    const parkingBox = $('#mistakeCorrectionParking');
+    if (plateBox) plateBox.hidden = kind !== 'PLACA';
+    if (typeBox) typeBox.hidden = kind !== 'TIPO';
+    if (parkingBox) parkingBox.hidden = kind !== 'PARQUEADERO';
+
+    const title = $('#mistakeTitle');
+    const hint = $('#mistakeHint');
+    const submitLabel = $('#mistakeSubmitLabel');
+    const text = $('#mistakeText');
+    const kindLabel = target.kind === 'INGRESO' ? 'entrada' : 'salida';
+
+    if (kind) {
+      const fieldLabel = kind === 'PLACA'
+        ? 'la placa'
+        : (kind === 'TIPO' ? 'el tipo de vehículo' : 'el parqueadero');
+      if (title) title.textContent = 'Corregir entrada';
+      if (hint) hint.textContent = 'Se corregirá el dato del ingreso y continuará en patio como estaba, sin marcarlo como equivocado.';
+      if (submitLabel) submitLabel.textContent = 'Guardar corrección';
+      if (text) text.textContent = `Corrige ${fieldLabel} de la entrada ${target.label || ''}. El ingreso conserva su código y hora de entrada.`;
+    } else {
+      if (title) title.textContent = 'Marcar como equivocado';
+      if (hint) hint.textContent = 'No se borra el movimiento: queda marcado como equivocado, excluido de patio, historial y recaudo, y registrado en Logs.';
+      if (submitLabel) submitLabel.textContent = 'Marcar como equivocado';
+      if (text) text.textContent = `Vas a marcar como equivocada la ${kindLabel} ${target.label || ''}. No se borra: queda auditada y excluida de patio, historial y recaudo.`;
+    }
+  }
+
   function openMistakeDialog(target) {
     const dialog = $('#mistakeDialog');
     if (!dialog) return;
@@ -794,13 +850,28 @@
       return;
     }
     state.mistakeTarget = target;
-    const kindLabel = target.kind === 'INGRESO' ? 'entrada' : 'salida';
-    $('#mistakeText').textContent = `Vas a marcar como equivocada la ${kindLabel} ${target.label || ''}. No se borra: queda auditada y excluida de patio, historial y recaudo.`;
+    state.mistakeCorrection = null;
     const input = $('#mistakeReason');
     if (input) {
       input.value = '';
       input.removeAttribute('aria-invalid');
     }
+    const plateInput = $('#mistakeNewPlate');
+    const typeSelect = $('#mistakeNewType');
+    const parkingSelect = $('#mistakeNewParking');
+    if (plateInput) {
+      plateInput.value = target.placa || '';
+      plateInput.removeAttribute('aria-invalid');
+    }
+    if (typeSelect) typeSelect.value = target.tipo_vehiculo || 'VEHICULO';
+    if (parkingSelect) parkingSelect.value = target.parqueadero || 'A';
+    const currentPlate = $('#mistakeCurrentPlate');
+    const currentType = $('#mistakeCurrentType');
+    const currentParking = $('#mistakeCurrentParking');
+    if (currentPlate) currentPlate.textContent = target.placa ? displayPlate(target.placa) : '—';
+    if (currentType) currentType.textContent = tipoLabel(target.tipo_vehiculo);
+    if (currentParking) currentParking.textContent = target.parqueadero ? `Parqueadero ${target.parqueadero}` : '—';
+    updateMistakeMode();
     if (!dialog.open) dialog.showModal();
     if (input) input.focus();
   }
@@ -816,6 +887,21 @@
       }
     });
 
+    const reasonInput = $('#mistakeReason');
+    if (reasonInput) {
+      reasonInput.addEventListener('input', updateMistakeMode);
+      reasonInput.addEventListener('change', updateMistakeMode);
+    }
+
+    const plateInput = $('#mistakeNewPlate');
+    if (plateInput) {
+      plateInput.addEventListener('input', () => {
+        const clean = normalizePlate(plateInput.value);
+        if (plateInput.value !== clean) plateInput.value = clean;
+        plateInput.removeAttribute('aria-invalid');
+      });
+    }
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const target = state.mistakeTarget;
@@ -830,32 +916,85 @@
         showToast('Indica el motivo del error (entre 3 y 200 caracteres).', 'error');
         return;
       }
+
+      const correction = correctionKindFor(target, motivo);
+      const correctionInput = {};
+      if (correction === 'PLACA') {
+        const nuevo = normalizePlate($('#mistakeNewPlate') ? $('#mistakeNewPlate').value : '');
+        if (nuevo.length < 5) {
+          if (plateInput) {
+            plateInput.setAttribute('aria-invalid', 'true');
+            plateInput.focus();
+          }
+          showToast('Ingresa una placa válida de 5 a 8 caracteres.', 'error');
+          return;
+        }
+        if (nuevo === String(target.placa || '').toUpperCase()) {
+          showToast('La placa no cambió.', 'warning');
+          if (plateInput) plateInput.focus();
+          return;
+        }
+        correctionInput.placa = nuevo;
+      } else if (correction === 'TIPO') {
+        const nuevo = $('#mistakeNewType') ? $('#mistakeNewType').value : '';
+        if (nuevo === target.tipo_vehiculo) {
+          showToast('Selecciona un tipo de vehículo diferente.', 'warning');
+          return;
+        }
+        correctionInput.tipo_vehiculo = nuevo;
+      } else if (correction === 'PARQUEADERO') {
+        const nuevo = $('#mistakeNewParking') ? $('#mistakeNewParking').value : '';
+        if (nuevo === target.parqueadero) {
+          showToast('Selecciona un parqueadero diferente.', 'warning');
+          return;
+        }
+        correctionInput.parqueadero = nuevo;
+      }
+      if (correction) correctionInput.motivo = motivo;
+
       const submit = $('#mistakeSubmit');
       if (submit) submit.disabled = true;
       try {
-        if (target.kind === 'INGRESO') {
-          await call('marcar_ingreso_equivocado', {
+        if (correction) {
+          await call('corregir_ingreso', {
             actor_id: state.actor.id,
             ingreso_id: target.id,
-            input: { motivo }
+            input: correctionInput
           });
+          dialog.close();
+          state.mistakeTarget = null;
+          state.mistakeCorrection = null;
+          if (state.preview && state.preview.ingreso.id === target.id) clearPreview();
+          showToast('Entrada corregida.', 'ok');
+          if (currentView === 'patio') await loadPatio();
+          if (currentView === 'salida') loadViewData('salida');
+          await refreshCounts();
+          if (currentView === 'logs') await loadLogs();
         } else {
-          await call('marcar_salida_equivocada', {
-            actor_id: state.actor.id,
-            salida_id: target.id,
-            input: { motivo }
-          });
+          if (target.kind === 'INGRESO') {
+            await call('marcar_ingreso_equivocado', {
+              actor_id: state.actor.id,
+              ingreso_id: target.id,
+              input: { motivo }
+            });
+          } else {
+            await call('marcar_salida_equivocada', {
+              actor_id: state.actor.id,
+              salida_id: target.id,
+              input: { motivo }
+            });
+          }
+          dialog.close();
+          state.mistakeTarget = null;
+          if (target.kind === 'INGRESO' && state.preview && state.preview.ingreso.id === target.id) {
+            clearPreview();
+          }
+          showToast(`${target.kind === 'INGRESO' ? 'Entrada' : 'Salida'} marcada como equivocada.`, 'ok');
+          if (target.kind === 'INGRESO' && currentView === 'patio') await loadPatio();
+          if (target.kind === 'SALIDA' && currentView === 'historial') await loadHistory();
+          await refreshCounts();
+          if (currentView === 'logs') await loadLogs();
         }
-        dialog.close();
-        state.mistakeTarget = null;
-        if (target.kind === 'INGRESO' && state.preview && state.preview.ingreso.id === target.id) {
-          clearPreview();
-        }
-        showToast(`${target.kind === 'INGRESO' ? 'Entrada' : 'Salida'} marcada como equivocada.`, 'ok');
-        if (target.kind === 'INGRESO' && currentView === 'patio') await loadPatio();
-        if (target.kind === 'SALIDA' && currentView === 'historial') await loadHistory();
-        await refreshCounts();
-        if (currentView === 'logs') await loadLogs();
       } catch (error) {
         showToast(errorMessage(error), 'error');
       } finally {
@@ -1592,7 +1731,10 @@
           mistakeTarget: {
             kind: 'INGRESO',
             id: ingreso.id,
-            label: `${displayPlate(ingreso.placa)} · ${ingreso.codigo}`
+            label: `${displayPlate(ingreso.placa)} · ${ingreso.codigo}`,
+            placa: ingreso.placa,
+            tipo_vehiculo: ingreso.tipo_vehiculo,
+            parqueadero: ingreso.parqueadero
           }
         });
         $('#entryPlate').value = '';
@@ -1674,7 +1816,7 @@
               <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
             </span>
           </a>
-          <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(displayPlate(vehiculo.placa))} · ${escapeHtml(vehiculo.codigo_ingreso)}">Marcar como equivocada</button>
+          <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(displayPlate(vehiculo.placa))} · ${escapeHtml(vehiculo.codigo_ingreso)}" data-mistake-placa="${escapeHtml(vehiculo.placa)}" data-mistake-tipo="${escapeHtml(vehiculo.tipo_vehiculo)}" data-mistake-parqueadero="${escapeHtml(vehiculo.parqueadero)}">Marcar como equivocada</button>
         </div>`;
     }).join('');
   }
@@ -1711,7 +1853,10 @@
           openMistakeDialog({
             kind: 'INGRESO',
             id: mistakeButton.dataset.mistakeIngreso,
-            label: mistakeButton.dataset.mistakeLabel || ''
+            label: mistakeButton.dataset.mistakeLabel || '',
+            placa: mistakeButton.dataset.mistakePlaca || '',
+            tipo_vehiculo: mistakeButton.dataset.mistakeTipo || 'VEHICULO',
+            parqueadero: mistakeButton.dataset.mistakeParqueadero || 'A'
           });
           return;
         }

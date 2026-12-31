@@ -1751,3 +1751,80 @@ fn marcar_entradas_y_salidas_equivocadas() {
     ));
     assert_eq!(repetido.codigo, "SALIDA_YA_EQUIVOCADA");
 }
+
+#[test]
+fn corregir_datos_de_ingreso_abierto() {
+    let (mut conn, reloj) = entorno();
+    let operador = crear_operador(&mut conn, &reloj);
+
+    reloj.fijar("2026-12-30 08:00:00");
+    let entrada = registrar(&mut conn, &reloj, &operador, "ERR123", "VEHICULO", "A");
+
+    // Placa equivocada: se corrige y el ingreso sigue abierto en patio.
+    equivocados::corregir_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        &entrada.ingreso.id,
+        CorregirIngresoInput {
+            motivo: Some("Placa equivocada".into()),
+            placa: Some("ok123".into()),
+            tipo_vehiculo: None,
+            parqueadero: None,
+        },
+    )
+    .unwrap();
+    let reporte = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, FiltroReporteInput::default()).unwrap();
+    assert_eq!(reporte.en_patio, 1);
+    assert_eq!(reporte.vehiculos[0].placa, "OK123");
+    assert_eq!(reporte.vehiculos[0].estado, "EN_PATIO");
+
+    // Tipo de vehículo y parqueadero equivocados.
+    equivocados::corregir_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        &entrada.ingreso.id,
+        CorregirIngresoInput {
+            motivo: Some("Tipo de vehículo equivocado".into()),
+            placa: None,
+            tipo_vehiculo: Some("MOTO".into()),
+            parqueadero: None,
+        },
+    )
+    .unwrap();
+    equivocados::corregir_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        &entrada.ingreso.id,
+        CorregirIngresoInput {
+            motivo: Some("Parqueadero equivocado".into()),
+            placa: None,
+            tipo_vehiculo: None,
+            parqueadero: Some("B".into()),
+        },
+    )
+    .unwrap();
+    let reporte = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, FiltroReporteInput::default()).unwrap();
+    assert_eq!(reporte.vehiculos[0].tipo_vehiculo, TipoVehiculo::Moto);
+    assert_eq!(reporte.vehiculos[0].parqueadero, Parqueadero::B);
+
+    let sin_cambios = error_de(equivocados::corregir_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        &entrada.ingreso.id,
+        CorregirIngresoInput {
+            motivo: Some("Placa equivocada".into()),
+            placa: Some("OK123".into()),
+            tipo_vehiculo: None,
+            parqueadero: None,
+        },
+    ));
+    assert_eq!(sin_cambios.codigo, "SIN_CAMBIOS");
+
+    let logs = auditoria::listar_logs(&mut conn, &reloj, &operador).unwrap();
+    assert!(logs.iter().any(|l| l.accion == "INGRESO_CORREGIDO"
+        && l.detalle.contains("ERR123 -> OK123")));
+}
