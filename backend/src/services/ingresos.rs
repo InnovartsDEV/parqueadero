@@ -1,0 +1,215 @@
+use crate::actor::cargar_actor;
+use crate::audit::{registrar_log, AccionLog};
+use crate::error::AppError;
+use crate::ids::{generar_codigo_unico, nuevo_id};
+use crate::models::{
+    EstadoTiquete, IngresoDto, IngresoRespuesta, Parqueadero, Perfil, RegistrarIngresoInput,
+    TipoVehiculo, UsuarioRef,
+};
+use crate::services::tiquetes::{construir_tiquete_ingreso, obtener_tiquete};
+use crate::tiempo::{formatear_bd, Reloj};
+use crate::validation::{parse_parqueadero, parse_tipo_vehiculo, validar_placa};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+
+pub const MENSAJE_INGRESO_ABIERTO: &str = "La placa ya tiene un ingreso abierto";
+
+fn parse_perfil_bd(texto: &str) -> Result<Perfil, AppError> {
+    match texto {
+        "ADMINISTRADOR" => Ok(Perfil::Administrador),
+        "OPERADOR" => Ok(Perfil::Operador),
+        _ => Err(AppError::interno()),
+    }
+}
+
+fn parse_tipo_bd(texto: &str) -> Result<TipoVehiculo, AppError> {
+    match texto {
+        "VEHICULO" => Ok(TipoVehiculo::Vehiculo),
+        "MOTO" => Ok(TipoVehiculo::Moto),
+        _ => Err(AppError::interno()),
+    }
+}
+
+fn parse_parque_bd(texto: &str) -> Result<Parqueadero, AppError> {
+    match texto {
+        "A" => Ok(Parqueadero::A),
+        "B" => Ok(Parqueadero::B),
+        _ => Err(AppError::interno()),
+    }
+}
+
+const SELECT_INGRESO: &str = "
+    SELECT i.id, i.codigo, i.placa, i.tipo_vehiculo, i.parqueadero, i.ingreso_en,
+           u.id, u.email, u.cedula, u.perfil,
+           t.id, t.estado
+    FROM ingresos i
+    JOIN usuarios u ON u.id = i.registrado_por
+    JOIN tiquetes t ON t.ingreso_id = i.id AND t.tipo = 'INGRESO'
+";
+
+fn mapear_ingreso(fila: &rusqlite::Row<'_>) -> Result<IngresoDto, AppError> {
+    let tipo: String = fila.get(3).map_err(|_| AppError::interno())?;
+    let parque: String = fila.get(4).map_err(|_| AppError::interno())?;
+    let perfil: String = fila.get(9).map_err(|_| AppError::interno())?;
+    let tiquete_estado: String = fila.get(11).map_err(|_| AppError::interno())?;
+    Ok(IngresoDto {
+        id: fila.get(0).map_err(|_| AppError::interno())?,
+        codigo: fila.get(1).map_err(|_| AppError::interno())?,
+        placa: fila.get(2).map_err(|_| AppError::interno())?,
+        tipo_vehiculo: parse_tipo_bd(&tipo)?,
+        parqueadero: parse_parque_bd(&parque)?,
+        ingreso_en: fila.get(5).map_err(|_| AppError::interno())?,
+        registrado_por: UsuarioRef {
+            id: fila.get(6).map_err(|_| AppError::interno())?,
+            email: fila.get(7).map_err(|_| AppError::interno())?,
+            cedula: fila.get(8).map_err(|_| AppError::interno())?,
+            perfil: parse_perfil_bd(&perfil)?,
+        },
+        tiquete_id: fila.get(10).map_err(|_| AppError::interno())?,
+        tiquete_impreso: tiquete_estado == EstadoTiquete::Impreso.as_str(),
+    })
+}
+
+pub(crate) fn obtener_ingreso(
+    conn: &Connection,
+    ingreso_id: &str,
+) -> Result<Option<IngresoDto>, AppError> {
+    let sql = format!("{SELECT_INGRESO} WHERE i.id = ?1");
+    let fila = conn
+        .query_row(&sql, [ingreso_id], |fila| Ok(mapear_ingreso(fila)))
+        .optional()?;
+    match fila {
+        Some(resultado) => resultado.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Ingresos abiertos de una placa (sin salida registrada), del más antiguo al más reciente.
+pub(crate) fn cargar_abiertos_por_placa(
+    conn: &Connection,
+    placa: &str,
+) -> Result<Vec<IngresoDto>, AppError> {
+    let sql = format!(
+        "{SELECT_INGRESO}
+         LEFT JOIN salidas s ON s.ingreso_id = i.id
+         WHERE i.placa = ?1 AND s.id IS NULL
+         ORDER BY i.ingreso_en, i.id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let filas = stmt.query_map([placa], |fila| Ok(mapear_ingreso(fila)))?;
+    let mut ingresos = Vec::new();
+    for fila in filas {
+        ingresos.push(fila??);
+    }
+    Ok(ingresos)
+}
+
+/// RF-03: registra un ingreso con la hora del equipo y crea el tiquete de ingreso.
+/// Si la placa ya tiene un ingreso abierto, registra la alerta (no bloqueante)
+/// y aun así guarda el nuevo ingreso (RN-12).
+pub fn registrar_ingreso(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    actor_id: &str,
+    input: RegistrarIngresoInput,
+) -> Result<IngresoRespuesta, AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let actor = cargar_actor(&tx, actor_id)?;
+
+    let placa = validar_placa(&input.placa)?;
+    let tipo_vehiculo = parse_tipo_vehiculo(&input.tipo_vehiculo)?;
+    let parqueadero = parse_parqueadero(&input.parqueadero)?;
+
+    let activo: Option<i64> = tx
+        .query_row(
+            "SELECT activo FROM parques WHERE codigo = ?1",
+            [parqueadero.as_str()],
+            |fila| fila.get(0),
+        )
+        .optional()?;
+    if activo != Some(1) {
+        return Err(AppError::campo(
+            "PARQUEADERO_INACTIVO",
+            "El parqueadero seleccionado no está activo.",
+            "parqueadero",
+        ));
+    }
+
+    let abiertos: i64 = tx.query_row(
+        "SELECT COUNT(*)
+         FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
+         WHERE i.placa = ?1 AND s.id IS NULL",
+        [&placa],
+        |fila| fila.get(0),
+    )?;
+
+    let ahora = reloj.ahora();
+    let ahora_bd = formatear_bd(ahora);
+    let alerta = if abiertos > 0 {
+        registrar_log(
+            &tx,
+            &actor,
+            &ahora_bd,
+            AccionLog::AlertaIngresoAbierto,
+            format!(
+                "Placa {placa}: ya tenía {abiertos} ingreso(s) abierto(s) al registrar un nuevo ingreso."
+            ),
+        )?;
+        Some(MENSAJE_INGRESO_ABIERTO.to_string())
+    } else {
+        None
+    };
+
+    let ingreso_id = nuevo_id();
+    let codigo = generar_codigo_unico(&tx, "ingresos", "ING", ahora)?;
+    tx.execute(
+        "INSERT INTO ingresos
+           (id, codigo, placa, tipo_vehiculo, parqueadero, ingreso_en, registrado_por, creado_en)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6)",
+        params![
+            ingreso_id,
+            codigo,
+            placa,
+            tipo_vehiculo.as_str(),
+            parqueadero.as_str(),
+            ahora_bd,
+            actor.id
+        ],
+    )?;
+
+    let contenido = construir_tiquete_ingreso(
+        &codigo,
+        &placa,
+        tipo_vehiculo,
+        parqueadero,
+        &ahora_bd,
+        &actor,
+    );
+    let tiquete_id = nuevo_id();
+    tx.execute(
+        "INSERT INTO tiquetes (id, codigo, tipo, ingreso_id, contenido, estado, creado_en)
+         VALUES (?1, ?2, 'INGRESO', ?3, ?4, 'PENDIENTE', ?5)",
+        params![tiquete_id, codigo, ingreso_id, contenido, ahora_bd],
+    )?;
+
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora_bd,
+        AccionLog::IngresoRegistrado,
+        format!(
+            "Ingreso {codigo} registrado: placa {placa}, tipo {}, parqueadero {}, tiquete {codigo}.",
+            tipo_vehiculo.as_str(),
+            parqueadero.as_str()
+        ),
+    )?;
+
+    let ingreso = obtener_ingreso(&tx, &ingreso_id)?.ok_or_else(AppError::interno)?;
+    let tiquete = obtener_tiquete(&tx, &tiquete_id)?.ok_or_else(AppError::interno)?;
+    tx.commit()?;
+
+    Ok(IngresoRespuesta {
+        ingreso,
+        tiquete,
+        alerta_ingreso_abierto: alerta,
+    })
+}

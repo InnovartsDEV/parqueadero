@@ -1,5 +1,7 @@
 # Garita · Control de parqueadero
 
+> **Backend Tauri (vigente):** servicios, validaciones, UUID, tiquetes con código único e integración Tauri en [`backend/README.md`](backend/README.md). Requerimientos consolidados en [`backend/docs/REQUERIMIENTOS.md`](backend/docs/REQUERIMIENTOS.md). La carpeta `db/` es el prototipo inicial reemplazado.
+
 Aplicación web en HTML, CSS y JavaScript sin dependencias de compilación. Sirve para registrar entradas y salidas de vehículos, calcular el cobro por tiempo según el tipo de vehículo y cerrar la caja del día.
 
 ## Cómo abrirla

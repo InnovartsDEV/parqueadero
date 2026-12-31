@@ -1,0 +1,24 @@
+[package]
+name = "garita_backend"
+version = "0.1.0"
+edition = "2021"
+description = "Servicios y validaciones del parqueadero Garita para Tauri"
+
+[lib]
+name = "garita_backend"
+path = "src/lib.rs"
+
+[features]
+default = []
+tauri = ["dep:tauri"]
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+csv = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", optional = true }
+uuid = { version = "1", features = ["v4", "v7"] }
+
+[dev-dependencies]
+tempfile = "3"

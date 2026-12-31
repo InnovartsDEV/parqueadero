@@ -1,5 +1,7 @@
 # Garita · base de datos SQLite (parqueadero 24/7 con dos parques)
 
+> **Prototipo inicial reemplazado.** El backend Tauri vigente usa `backend/migrations/0001_init.sql` (UUID, códigos de tiquete `ING-`/`SAL-`, tipos VEHICULO/MOTO, parqueaderos A/B, regla de 2 minutos y tarifa única MOTO B). Esta carpeta conserva el ejercicio exploratorio anterior (P1/P2, cuatro tipos de vehículo, IDs enteros); no usar `db/parqueadero.db` para la aplicación.
+
 Esquema pequeño y autocontenido para guardar parques, usuarios, tarifas por parque y tipo de vehículo, entradas, liquidaciones con hora o fracción y el recaudo diario por parque y global. La base demo `parqueadero.db` se genera con `schema.sql` + `seed.sql` y se consulta con `queries.sql`.
 
 > Esta carpeta es un entregable de base de datos independiente. La app web (`app.js`) sigue usando `localStorage`; todavía no hay backend que conecte la interfaz con SQLite.
