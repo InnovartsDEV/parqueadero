@@ -667,14 +667,18 @@ fn registro_ingreso_tiquete_y_alerta_no_bloqueante() {
     assert_eq!(reimpresion.mensaje, "El tiquete ya fue impreso; no se permite reimprimir.");
     assert_eq!(acciones_log(&conn).iter().filter(|a| *a == "TIQUETE_INGRESO_IMPRESO").count(), 1);
 
-    // RN-12 / CA-15: misma placa con ingreso abierto -> alerta y se registra igual.
+    // Misma placa con ingreso abierto en patio: se rechaza.
     reloj.avanzar_min(5);
-    let segunda = registrar(&mut conn, &reloj, &operador, "AB123C", "VEHICULO", "B");
-    assert_eq!(segunda.alerta_ingreso_abierto.as_deref(), Some("La placa ya tiene un ingreso abierto"));
-    assert_ne!(segunda.ingreso.id, primera.ingreso.id);
-    assert_eq!(segunda.ingreso.tipo_vehiculo, TipoVehiculo::Vehiculo);
-    assert_eq!(segunda.ingreso.parqueadero, Parqueadero::B);
-    assert_eq!(segunda.ingreso.ingreso_en, "2026-12-30 08:06:00");
+    let repetida = error_de(ingresos::registrar_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        input_ingreso("AB123C", "VEHICULO", "B"),
+    ));
+    assert_eq!(
+        (repetida.codigo.as_str(), repetida.campo.as_deref()),
+        ("PLACA_YA_EN_PATIO", Some("placa"))
+    );
     let abiertos: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id WHERE i.placa = 'AB123C' AND s.id IS NULL",
@@ -682,10 +686,9 @@ fn registro_ingreso_tiquete_y_alerta_no_bloqueante() {
             |fila| fila.get(0),
         )
         .unwrap();
-    assert_eq!(abiertos, 2);
+    assert_eq!(abiertos, 1);
     let log = acciones_log(&conn);
-    assert_eq!(log.iter().filter(|a| *a == "ALERTA_INGRESO_ABIERTO").count(), 1);
-    assert_eq!(log.iter().filter(|a| *a == "INGRESO_REGISTRADO").count(), 2);
+    assert_eq!(log.iter().filter(|a| *a == "INGRESO_REGISTRADO").count(), 1);
 
     // Normalización de espacios y validaciones de campos.
     let con_espacios = registrar(&mut conn, &reloj, &operador, "zx 9 87", "VEHICULO", "B");
@@ -896,108 +899,47 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
 // ============================================================================
 
 #[test]
-fn multiples_ingresos_abiertos_seleccion_y_cierre_parcial() {
+fn no_permite_misma_placa_dos_veces_en_patio() {
     let (mut conn, reloj) = entorno();
     let operador = crear_operador(&mut conn, &reloj);
 
     reloj.fijar("2026-12-30 08:00:00");
     let primero = registrar(&mut conn, &reloj, &operador, "MUL123", "VEHICULO", "A");
+
     reloj.fijar("2026-12-30 09:00:00");
-    let segundo = registrar(&mut conn, &reloj, &operador, "MUL123", "MOTO", "B");
-    assert_eq!(segundo.alerta_ingreso_abierto.as_deref(), Some("La placa ya tiene un ingreso abierto"));
-    reloj.fijar("2026-12-30 11:30:00");
-
-    // Sin selección: devuelve las dos opciones y no calcula.
-    let preview = calcular(&mut conn, &reloj, &operador, "MUL123", None);
-    assert!(preview.requiere_seleccion);
-    assert!(preview.calculo.is_none());
-    assert_eq!(preview.opciones.len(), 2);
-    assert_eq!(preview.opciones[0].id, primero.ingreso.id);
-    assert_eq!(preview.opciones[0].tipo_vehiculo, TipoVehiculo::Vehiculo);
-    assert_eq!(preview.opciones[0].parqueadero, Parqueadero::A);
-    assert_eq!(preview.opciones[1].id, segundo.ingreso.id);
-    assert_eq!(preview.opciones[1].tipo_vehiculo, TipoVehiculo::Moto);
-    assert_eq!(preview.opciones[1].parqueadero, Parqueadero::B);
-    assert!(preview.mensaje.as_deref().unwrap().contains("varios ingresos abiertos"));
-
-    // Ingreso que no pertenece a la placa / no está abierto.
-    let ajeno = error_de(salidas::calcular_salida(
+    let repetida = error_de(ingresos::registrar_ingreso(
         &mut conn,
         &reloj,
         &operador,
-        CalcularSalidaInput {
-            placa: "MUL123".into(),
-            confirmar_placa: "MUL123".into(),
-            ingreso_id: Some("00000000-0000-4000-8000-000000000099".to_string()),
-        },
+        input_ingreso("mul 123", "MOTO", "B"),
     ));
-    assert_eq!((ajeno.codigo.as_str(), ajeno.campo.as_deref()), ("INGRESO_NO_ABIERTO", Some("ingreso_id")));
+    assert_eq!(
+        (repetida.codigo.as_str(), repetida.campo.as_deref()),
+        ("PLACA_YA_EN_PATIO", Some("placa"))
+    );
+    assert_eq!(contar(&conn, "ingresos"), 1);
+    assert_eq!(contar(&conn, "tiquetes"), 1);
 
-    // Selecciona el segundo (MOTO B): 2 h 30 min -> tarifa única 6.000.
-    let seleccion = calcular(&mut conn, &reloj, &operador, "MUL123", Some(&segundo.ingreso.id));
-    assert!(!seleccion.requiere_seleccion);
-    let calculo = seleccion.calculo.unwrap();
-    assert_eq!(calculo.ingreso.id, segundo.ingreso.id);
-    assert_eq!(calculo.segundos_permanencia, 9000);
-    assert_eq!(calculo.minutos_permanencia, 150);
-    assert_eq!(calculo.modalidad, Modalidad::TarifaUnica);
-    assert_eq!(calculo.horas_cobradas, 0);
-    assert_eq!(calculo.total, 6000);
-    let log_seleccion: String = conn
-        .query_row(
-            "SELECT detalle FROM log_auditoria WHERE accion = 'SELECCION_INGRESO_A_CERRAR' ORDER BY id DESC LIMIT 1",
-            [],
-            |fila| fila.get(0),
-        )
-        .unwrap();
-    assert!(log_seleccion.contains("selección manual"), "{log_seleccion}");
-    assert!(log_seleccion.contains(&format!("Ingreso {} seleccionado", segundo.ingreso.codigo)));
-
-    // Confirmar solo cierra el segundo; el primero sigue abierto.
-    let respuesta = confirmar(&mut conn, &reloj, &operador, &segundo.ingreso.id, true);
-    let salida = respuesta.salida.unwrap();
-    assert_eq!(salida.total, 6000);
-    assert_eq!(salida.modalidad, Modalidad::TarifaUnica);
-    let tiquete = respuesta.tiquete.unwrap();
-    for texto in [
-        "Horas cobradas: Tarifa única",
-        "Valor tarifa única: $ 6.000",
-        "Total a pagar: $ 6.000",
-    ] {
-        assert!(tiquete.contenido.contains(texto), "falta {texto}: {}", tiquete.contenido);
-    }
-    assert_eq!(contar(&conn, "salidas"), 1);
-
-    // Ahora solo queda el primero: se selecciona automáticamente y calcula 3 h 30 min -> 4 h.
-    let auto = calcular(&mut conn, &reloj, &operador, "MUL123", None);
-    assert!(!auto.requiere_seleccion);
-    let calculo = auto.calculo.unwrap();
-    assert_eq!(calculo.ingreso.id, primero.ingreso.id);
-    assert_eq!(calculo.segundos_permanencia, 3 * 3600 + 30 * 60);
-    assert_eq!(calculo.horas_cobradas, 4);
-    assert_eq!(calculo.total, 4 * 9400);
-    let log_auto: String = conn
-        .query_row(
-            "SELECT detalle FROM log_auditoria WHERE accion = 'SELECCION_INGRESO_A_CERRAR' ORDER BY id DESC LIMIT 1",
-            [],
-            |fila| fila.get(0),
-        )
-        .unwrap();
-    assert!(log_auto.contains("selección automática"), "{log_auto}");
-    let segundo_cobro = confirmar(&mut conn, &reloj, &operador, &primero.ingreso.id, true);
-    assert_eq!(segundo_cobro.salida.unwrap().total, 37600);
-    assert_eq!(contar(&conn, "salidas"), 2);
-
-    let ya_no = error_de(salidas::confirmar_pago_y_salida(
+    // Al marcar la entrada como equivocada deja de contar en patio y permite volver a ingresar.
+    equivocados::marcar_ingreso_equivocado(
         &mut conn,
         &reloj,
         &operador,
-        ConfirmarPagoInput {
-            ingreso_id: Some(primero.ingreso.id.clone()),
-            pago_recibido: false,
+        &primero.ingreso.id,
+        MarcarEquivocadoInput {
+            motivo: "Otro error".into(),
         },
-    ));
-    assert_eq!(ya_no.codigo, "INGRESO_YA_CERRADO");
+    )
+    .unwrap();
+    let nuevo = registrar(&mut conn, &reloj, &operador, "MUL123", "VEHICULO", "A");
+    assert_eq!(nuevo.ingreso.placa, "MUL123");
+
+    // Con salida registrada la placa puede volver a ingresar.
+    reloj.avanzar_min(30);
+    let cerrado = confirmar(&mut conn, &reloj, &operador, &nuevo.ingreso.id, true);
+    assert!(cerrado.registrada);
+    let reingreso = registrar(&mut conn, &reloj, &operador, "MUL123", "MOTO", "B");
+    assert_eq!(reingreso.ingreso.placa, "MUL123");
 }
 
 // ============================================================================
@@ -1083,9 +1025,7 @@ fn log_auditoria_consulta_completa_e_inmutabilidad() {
     reloj.fijar("2026-12-30 09:00:00");
     let ingreso = registrar(&mut conn, &reloj, &operador, "LOG123", "VEHICULO", "A");
     tiquetes::marcar_tiquete_impreso(&mut conn, &reloj, &operador, &ingreso.tiquete.id).unwrap();
-    reloj.avanzar_min(5);
-    registrar(&mut conn, &reloj, &operador, "LOG123", "VEHICULO", "B");
-    reloj.avanzar_min(10);
+    reloj.avanzar_min(15);
     let preview = calcular(&mut conn, &reloj, &operador, "LOG123", Some(&ingreso.ingreso.id));
     let calculo = preview.calculo.unwrap();
     let no = confirmar(&mut conn, &reloj, &operador, &ingreso.ingreso.id, false);
@@ -1107,7 +1047,6 @@ fn log_auditoria_consulta_completa_e_inmutabilidad() {
     let acciones: Vec<&str> = logs.iter().map(|l| l.accion.as_str()).collect();
     for esperada in [
         "INGRESO_REGISTRADO",
-        "ALERTA_INGRESO_ABIERTO",
         "TIQUETE_INGRESO_IMPRESO",
         "SELECCION_INGRESO_A_CERRAR",
         "PAGO_NO_RECIBIDO",

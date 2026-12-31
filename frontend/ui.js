@@ -9,13 +9,13 @@
   const hasBackend = Boolean(tauri && tauri.core && typeof tauri.core.invoke === 'function');
   const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas', 'logs'];
   const TITLES = {
-    registro: 'Registro · Garita',
-    entrada: 'Entrada · Garita',
-    patio: 'En patio · Garita',
-    salida: 'Cobro y salida · Garita',
-    historial: 'Historial del día · Garita',
-    tarifas: 'Tarifas · Garita',
-    logs: 'Logs · Garita'
+    registro: 'Registro · La Marina',
+    entrada: 'Entrada · La Marina',
+    patio: 'En patio · La Marina',
+    salida: 'Cobro y salida · La Marina',
+    historial: 'Historial del día · La Marina',
+    tarifas: 'Tarifas · La Marina',
+    logs: 'Logs · La Marina'
   };
 
   const LOG_ACTION_LABELS = {
@@ -41,7 +41,7 @@
   };
 
   const RECEIPT_BUSINESS = {
-    name: 'Parqueadero de la marina',
+    name: 'Parqueadero Parque de la Marina',
     address: 'Cl. 30, Cartagena de Indias, Bolívar',
     schedule: '24 HORAS'
   };
@@ -256,8 +256,14 @@
   }
 
   function buildReceiptPdf(width, height, jpegBase64) {
-    const pageWidth = (80 / 25.4) * 72;
-    const pageHeight = pageWidth * (height / width);
+    // Página de 80 mm con margen de seguridad de 5 mm por lado para que la
+    // impresora térmica no recorte el contenido en los bordes.
+    const mmToPt = 72 / 25.4;
+    const pageWidth = 80 * mmToPt;
+    const margin = 5 * mmToPt;
+    const contentWidth = pageWidth - margin * 2;
+    const contentHeight = contentWidth * (height / width);
+    const pageHeight = contentHeight + margin * 2;
     const jpegBytes = base64ToBytes(jpegBase64);
     const encoder = new TextEncoder();
     const parts = [];
@@ -284,7 +290,7 @@
     push(jpegBytes);
     push('\nendstream\nendobj\n');
 
-    const content = `q\n${pageWidth.toFixed(2)} 0 0 ${pageHeight.toFixed(2)} 0 0 cm\n/Im0 Do\nQ\n`;
+    const content = `q\n${contentWidth.toFixed(2)} 0 0 ${contentHeight.toFixed(2)} ${margin.toFixed(2)} ${margin.toFixed(2)} cm\n/Im0 Do\nQ\n`;
     const contentBytes = encoder.encode(content);
     offsets[5] = length;
     push(`5 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);
@@ -364,6 +370,10 @@
       <header class="rs-head">
         <div class="rs-brand">${escapeHtml(RECEIPT_BUSINESS.name)}</div>
         <div>${escapeHtml(RECEIPT_BUSINESS.address)}</div>
+        <div class="rs-consorcio">
+          <span>Consorcio Desarrollo urbano</span>
+          <strong>La marina</strong>
+        </div>
       </header>
       <div class="rs-rule"></div>
       <div class="rs-title">${esSalida ? 'SALIDA DE VEHICULO' : 'ENTRADA DE VEHICULO'}</div>
@@ -381,7 +391,6 @@
           <div>MOTOCICLETA: ${escapeHtml(tarifas.MOTO)}</div>
           <div class="rs-schedule">Horarios:<br>${escapeHtml(RECEIPT_BUSINESS.schedule)}</div>
         </div>
-        <div class="rs-qr-wrap">${receiptQrSvg(qrPayload, qrLabel)}</div>
       </div>
       ${salidaExtra}
       <div class="rs-rule rs-rule--text">============ INFORMACION AL USUARIO ============</div>
@@ -396,6 +405,7 @@
       <footer class="rs-footer">
         <div>Atendido por: ${escapeHtml(operador)}${codigo ? ` · ${escapeHtml(codigo)}` : ''}</div>
       </footer>
+      <div class="rs-footer-qr">${receiptQrSvg(qrPayload, qrLabel)}</div>
     </article>`;
   }
 
@@ -2063,6 +2073,15 @@
         $('#entryPlateConfirm').dispatchEvent(new Event('input'));
         await refreshCounts();
       } catch (error) {
+        if (error && error.codigo === 'PLACA_YA_EN_PATIO') {
+          const plateInput = $('#entryPlate');
+          const confirmInput = $('#entryPlateConfirm');
+          [plateInput, confirmInput].forEach((input) => {
+            if (!input) return;
+            input.setAttribute('aria-invalid', 'true');
+          });
+          if (plateInput) plateInput.focus();
+        }
         showToast(errorMessage(error), 'error');
       } finally {
         const plate = normalizePlate($('#entryPlate').value);
@@ -2507,7 +2526,7 @@
       : `Valor por hora: ${fmtPesos(salida.valor_tarifa)}`;
     return [
       line,
-      '      Parqueadero de la marina',
+      '      Parqueadero Parque de la Marina',
       `      ${RECEIPT_BUSINESS.address}`,
       '         TIQUETE DE SALIDA',
       line,

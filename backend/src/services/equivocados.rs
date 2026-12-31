@@ -198,6 +198,26 @@ pub fn corregir_ingreso(
         ));
     }
 
+    if nueva_placa != placa_actual {
+        let abiertos_misma_placa: i64 = tx.query_row(
+            "SELECT COUNT(*)
+             FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
+             WHERE i.placa = ?1 AND i.id <> ?2 AND s.id IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+               )",
+            params![nueva_placa, ingreso_id],
+            |fila| fila.get(0),
+        )?;
+        if abiertos_misma_placa > 0 {
+            return Err(AppError::campo(
+                "PLACA_YA_EN_PATIO",
+                "La placa ya tiene un ingreso abierto en patio.",
+                "placa",
+            ));
+        }
+    }
+
     tx.execute(
         "UPDATE ingresos
          SET placa = ?1, tipo_vehiculo = ?2, parqueadero = ?3

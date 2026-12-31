@@ -11,8 +11,6 @@ use crate::tiempo::{formatear_bd, parsear_bd, Reloj};
 use crate::validation::{parse_parqueadero, parse_tipo_vehiculo, validar_placa};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-pub const MENSAJE_INGRESO_ABIERTO: &str = "La placa ya tiene un ingreso abierto";
-
 fn parse_perfil_bd(texto: &str) -> Result<Perfil, AppError> {
     match texto {
         "ADMINISTRADOR" => Ok(Perfil::Administrador),
@@ -149,6 +147,13 @@ pub fn registrar_ingreso(
         [&placa],
         |fila| fila.get(0),
     )?;
+    if abiertos > 0 {
+        return Err(AppError::campo(
+            "PLACA_YA_EN_PATIO",
+            "La placa ya tiene un ingreso abierto en patio.",
+            "placa",
+        ));
+    }
 
     let ahora = reloj.ahora();
     let ahora_bd = formatear_bd(ahora);
@@ -178,20 +183,6 @@ pub fn registrar_ingreso(
         None => ahora,
     };
     let ingreso_bd = formatear_bd(ingreso_fecha);
-    let alerta = if abiertos > 0 {
-        registrar_log(
-            &tx,
-            &actor,
-            &ahora_bd,
-            AccionLog::AlertaIngresoAbierto,
-            format!(
-                "Placa {placa}: ya tenía {abiertos} ingreso(s) abierto(s) al registrar un nuevo ingreso."
-            ),
-        )?;
-        Some(MENSAJE_INGRESO_ABIERTO.to_string())
-    } else {
-        None
-    };
 
     let ingreso_id = nuevo_id();
     let codigo = generar_codigo_unico(&tx, "ingresos", "ING", ingreso_fecha)?;
@@ -245,6 +236,6 @@ pub fn registrar_ingreso(
     Ok(IngresoRespuesta {
         ingreso,
         tiquete,
-        alerta_ingreso_abierto: alerta,
+        alerta_ingreso_abierto: None,
     })
 }
