@@ -4,6 +4,7 @@
   "description": "Permisos de la ventana principal de Garita",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "printer:printing"
   ]
 }

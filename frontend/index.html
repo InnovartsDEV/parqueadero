@@ -12,6 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Archivo+Narrow:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="app-shell.css">
+  <script src="html2canvas.min.js" defer></script>
   <script src="qrcode.js" defer></script>
   <script src="ui.js" defer></script>
 </head>
@@ -783,12 +784,9 @@
           <svg class="ico" aria-hidden="true"><use href="#i-x"></use></svg>
           Marcar como equivocada
         </button>
-        <button type="button" class="btn btn--outline" id="receiptPrint">
+        <button type="button" class="btn btn--primary" id="receiptPrint">
           <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
           Imprimir
-        </button>
-        <button type="button" class="btn btn--primary" id="receiptMark" hidden>
-          <span>Marcar como impreso</span>
         </button>
         <button type="button" class="btn btn--quiet" data-close-receipt>Cerrar</button>
       </div>

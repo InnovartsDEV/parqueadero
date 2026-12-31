@@ -236,6 +236,107 @@
     return lines.join('\n');
   }
 
+  function base64ToBytes(base64) {
+    const binary = window.atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  }
+
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let index = 0; index < bytes.length; index += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+    }
+    return window.btoa(binary);
+  }
+
+  function buildReceiptPdf(width, height, jpegBase64) {
+    const pageWidth = (80 / 25.4) * 72;
+    const pageHeight = pageWidth * (height / width);
+    const jpegBytes = base64ToBytes(jpegBase64);
+    const encoder = new TextEncoder();
+    const parts = [];
+    let length = 0;
+
+    function push(value) {
+      const bytes = typeof value === 'string' ? encoder.encode(value) : value;
+      parts.push(bytes);
+      length += bytes.length;
+    }
+
+    const offsets = [0, 0, 0, 0, 0, 0];
+    push('%PDF-1.4\n');
+
+    offsets[1] = length;
+    push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    offsets[2] = length;
+    push('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+    offsets[3] = length;
+    push(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth.toFixed(2)} ${pageHeight.toFixed(2)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+
+    offsets[4] = length;
+    push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`);
+    push(jpegBytes);
+    push('\nendstream\nendobj\n');
+
+    const content = `q\n${pageWidth.toFixed(2)} 0 0 ${pageHeight.toFixed(2)} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentBytes = encoder.encode(content);
+    offsets[5] = length;
+    push(`5 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);
+    push(contentBytes);
+    push('\nendstream\nendobj\n');
+
+    const xrefOffset = length;
+    let xref = 'xref\n0 6\n0000000000 65535 f \n';
+    for (let index = 1; index <= 5; index += 1) {
+      xref += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`;
+    }
+    push(xref);
+    push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+    const pdf = new Uint8Array(length);
+    let position = 0;
+    for (const part of parts) {
+      pdf.set(part, position);
+      position += part.length;
+    }
+    return pdf;
+  }
+
+  async function printTicketToDefaultPrinter(ticket) {
+    const sheet = $('#ticketText .receipt-sheet');
+    if (!sheet) throw new Error('No hay un tiquete listo para imprimir.');
+    if (typeof window.html2canvas !== 'function') {
+      throw new Error('No se pudo preparar el tiquete para imprimir.');
+    }
+    const canvas = await window.html2canvas(sheet, {
+      backgroundColor: '#ffffff',
+      scale: 3,
+      useCORS: true,
+      logging: false
+    });
+    const jpegUrl = canvas.toDataURL('image/jpeg', 0.95);
+    const jpegBase64 = jpegUrl.slice(jpegUrl.indexOf(',') + 1);
+    const pdfBytes = buildReceiptPdf(canvas.width, canvas.height, jpegBase64);
+    const codigo = (ticket.tiquete && ticket.tiquete.codigo) || '';
+    const title = encodeURIComponent(`Tiquete ${codigo}`.trim());
+    const result = await call('plugin:printer|print_pdf_data', {
+      payload: {
+        printerName: null,
+        data: bytesToBase64(pdfBytes),
+        settings: `paper=auto,simplex,noscale,portrait,monochrome,center,1x,title=${title}`
+      }
+    });
+    if (result && result.success === false) {
+      throw new Error(result.message || 'No se pudo enviar el tiquete a la impresora.');
+    }
+    return result;
+  }
+
   function buildReceiptHtml({ tipo, datos, tiquete }) {
     if (!datos) return '';
     const esSalida = tipo === 'SALIDA';
@@ -600,13 +701,35 @@
       }
     });
 
-    $('#receiptPrint').addEventListener('click', () => {
-      const area = $('#printArea');
-      if (!area.textContent) return;
+    $('#receiptPrint').addEventListener('click', async () => {
+      const ticket = state.ticket;
+      if (!ticket) return;
+      if (!hasBackend) {
+        try {
+          window.print();
+        } catch (error) {
+          showToast('No se pudo abrir la impresión.', 'error');
+        }
+        return;
+      }
+      const button = $('#receiptPrint');
+      button.disabled = true;
       try {
-        window.print();
+        await printTicketToDefaultPrinter(ticket);
+        if (ticket.tiquete && ticket.tiquete.estado === 'PENDIENTE' && state.actor) {
+          const updated = await call('marcar_tiquete_impreso', {
+            actor_id: state.actor.id,
+            tiquete_id: ticket.tiquete.id
+          });
+          ticket.tiquete = updated;
+          ticket.allowMark = false;
+          $('#receiptMeta').textContent = `${ticket.meta} · Impreso`;
+        }
+        showToast('Tiquete enviado a la impresora y marcado como impreso.', 'ok');
       } catch (error) {
-        showToast('No se pudo abrir la impresión. Usa el texto del tiquete.', 'error');
+        showToast(errorMessage(error), 'error');
+      } finally {
+        button.disabled = false;
       }
     });
 
@@ -619,28 +742,6 @@
         openMistakeDialog(target);
       });
     }
-
-    $('#receiptMark').addEventListener('click', async () => {
-      const ticket = state.ticket;
-      if (!ticket || !state.actor) return;
-      const button = $('#receiptMark');
-      button.disabled = true;
-      try {
-        const updated = await call('marcar_tiquete_impreso', {
-          actor_id: state.actor.id,
-          tiquete_id: ticket.tiquete.id
-        });
-        ticket.tiquete = updated;
-        ticket.allowMark = false;
-        button.hidden = true;
-        $('#receiptMeta').textContent = `${ticket.meta} · Impreso`;
-        showToast('Tiquete marcado como impreso.', 'ok');
-      } catch (error) {
-        showToast(errorMessage(error), 'error');
-      } finally {
-        button.disabled = false;
-      }
-    });
   }
 
   function openTicket(tiquete, { title, meta, allowMark = true, tipo = 'INGRESO', datos = null, mistakeTarget = null } = {}) {
@@ -662,7 +763,6 @@
       preview.textContent = tiquete.contenido || '';
       printArea.textContent = tiquete.contenido || '';
     }
-    $('#receiptMark').hidden = !state.ticket.allowMark;
     $('#receiptPrint').hidden = !allowMark;
     const mistakeButton = $('#receiptMistake');
     if (mistakeButton) mistakeButton.hidden = !state.receiptMistake;
@@ -680,7 +780,6 @@
     preview.classList.remove('ticket-text--sheet');
     preview.textContent = text;
     $('#printArea').textContent = text;
-    $('#receiptMark').hidden = true;
     $('#receiptPrint').hidden = true;
     const mistakeButton = $('#receiptMistake');
     if (mistakeButton) mistakeButton.hidden = !state.receiptMistake;

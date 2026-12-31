@@ -45,6 +45,7 @@ fn resolver_ruta_bd(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Err
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_printer::init())
         .setup(|app| {
             let ruta = resolver_ruta_bd(app)?;
             let estado = BackendState::desde_archivo(&ruta)?;
