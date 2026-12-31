@@ -2,8 +2,8 @@ use crate::actor::cargar_actor;
 use crate::audit::{registrar_log, AccionLog};
 use crate::error::AppError;
 use crate::models::{
-    Actor, EstadoTiquete, Modalidad, Parqueadero, Perfil, TipoTiquete, TipoVehiculo, TiqueteDto,
-    UsuarioRef,
+    Actor, EstadoTiquete, Modalidad, Parqueadero, Perfil, TipoPago, TipoTiquete, TipoVehiculo,
+    TiqueteDto, UsuarioRef,
 };
 use crate::tiempo::{formatear_bd, formatear_pesos, formatear_tiquete, Reloj};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -189,6 +189,7 @@ pub(crate) struct DatosTiqueteSalida<'a> {
     pub valor_tarifa: i64,
     pub horas_cobradas: i64,
     pub total: i64,
+    pub tipo_pago: TipoPago,
     pub actor: &'a Actor,
 }
 
@@ -216,6 +217,7 @@ Tiempo de permanencia: {permanencia}\n\
 Horas cobradas: {horas}\n\
 {valor}\n\
 Total a pagar: {total}\n\
+Tipo de pago: {tipo_pago}\n\
 Registrado por: {responsable}\n\
 {SEPARADOR}\n\
 Pago confirmado. No se permite reimprimir.\n",
@@ -230,6 +232,7 @@ Pago confirmado. No se permite reimprimir.\n",
         horas = horas,
         valor = valor,
         total = formatear_pesos(datos.total),
+        tipo_pago = datos.tipo_pago.as_str(),
         responsable = responsable(datos.actor),
     )
 }

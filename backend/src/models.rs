@@ -56,6 +56,24 @@ impl Modalidad {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TipoPago {
+    Efectivo,
+    Transferencia,
+    Datafono,
+}
+
+impl TipoPago {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Efectivo => "EFECTIVO",
+            Self::Transferencia => "TRANSFERENCIA",
+            Self::Datafono => "DATAFONO",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Perfil {
     Administrador,
     Operador,
@@ -347,6 +365,7 @@ pub struct SalidaDto {
     pub valor_tarifa: i64,
     pub horas_cobradas: i64,
     pub total: i64,
+    pub tipo_pago: TipoPago,
     pub registrado_por: UsuarioRef,
     pub tiquete_id: String,
     pub tiquete_impreso: bool,
@@ -356,6 +375,8 @@ pub struct SalidaDto {
 pub struct ConfirmarPagoInput {
     pub ingreso_id: Option<String>,
     pub pago_recibido: bool,
+    #[serde(default)]
+    pub tipo_pago: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -425,6 +446,7 @@ pub struct SalidaRecaudoDto {
     pub horas_cobradas: i64,
     pub valor_tarifa: i64,
     pub total: i64,
+    pub tipo_pago: TipoPago,
     pub usuario_correo: String,
     pub usuario_cedula: String,
 }

@@ -1,5 +1,5 @@
 use crate::error::AppError;
-use crate::models::{EstadoUsuario, Modalidad, Parqueadero, Perfil, TipoVehiculo};
+use crate::models::{EstadoUsuario, Modalidad, Parqueadero, Perfil, TipoPago, TipoVehiculo};
 
 pub fn requerido(valor: &str, campo: &str, mensaje: &str) -> Result<String, AppError> {
     let limpio = valor.trim();
@@ -217,6 +217,25 @@ pub fn parse_tipo_vehiculo(valor: &str) -> Result<TipoVehiculo, AppError> {
             "TIPO_VEHICULO_INVALIDO",
             "Seleccione un tipo de vehículo válido (VEHICULO o MOTO).",
             "tipo_vehiculo",
+        )),
+    }
+}
+
+pub fn parse_tipo_pago(valor: &str) -> Result<TipoPago, AppError> {
+    let texto = requerido(
+        valor,
+        "tipo_pago",
+        "El tipo de pago es obligatorio.",
+    )?
+    .to_uppercase();
+    match texto.as_str() {
+        "EFECTIVO" => Ok(TipoPago::Efectivo),
+        "TRANSFERENCIA" => Ok(TipoPago::Transferencia),
+        "DATAFONO" => Ok(TipoPago::Datafono),
+        _ => Err(AppError::campo(
+            "TIPO_PAGO_INVALIDO",
+            "Seleccione un tipo de pago válido (EFECTIVO, TRANSFERENCIA o DATAFONO).",
+            "tipo_pago",
         )),
     }
 }

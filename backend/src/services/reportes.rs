@@ -3,7 +3,8 @@ use crate::audit::{registrar_log, AccionLog};
 use crate::error::AppError;
 use crate::models::{
     ArchivoExportadoDto, FiltroAplicadoDto, FiltroReporteInput, Modalidad, Parqueadero,
-    ReporteRecaudoDto, ReporteVehiculosDto, SalidaRecaudoDto, TipoVehiculo, VehiculoReporteDto,
+    ReporteRecaudoDto, ReporteVehiculosDto, SalidaRecaudoDto, TipoPago, TipoVehiculo,
+    VehiculoReporteDto,
 };
 use crate::tiempo::{formatear_duracion, formatear_pesos, Reloj};
 use crate::validation::{parse_parqueadero, parse_tipo_vehiculo};
@@ -116,6 +117,15 @@ fn parse_modalidad_bd(texto: &str) -> Result<Modalidad, AppError> {
     }
 }
 
+fn parse_tipo_pago_bd(texto: &str) -> Result<TipoPago, AppError> {
+    match texto {
+        "EFECTIVO" => Ok(TipoPago::Efectivo),
+        "TRANSFERENCIA" => Ok(TipoPago::Transferencia),
+        "DATAFONO" => Ok(TipoPago::Datafono),
+        _ => Err(AppError::interno()),
+    }
+}
+
 fn construir_reporte_recaudo(
     conn: &Connection,
     filtros: &FiltrosResueltos,
@@ -123,7 +133,8 @@ fn construir_reporte_recaudo(
     let mut stmt = conn.prepare(
         "SELECT s.id, s.codigo, s.salida_en, i.ingreso_en, s.segundos_permanencia,
                 i.placa, i.tipo_vehiculo, i.parqueadero, s.modalidad,
-                s.horas_cobradas, s.valor_tarifa, s.total, COALESCE(u.email, ''), u.cedula
+                s.horas_cobradas, s.valor_tarifa, s.total, s.tipo_pago,
+                COALESCE(u.email, ''), u.cedula
          FROM salidas s
          JOIN ingresos i ON i.id = s.ingreso_id
          JOIN usuarios u ON u.id = s.registrado_por
@@ -162,6 +173,7 @@ fn construir_reporte_recaudo(
                 fila.get::<_, i64>(11)?,
                 fila.get::<_, String>(12)?,
                 fila.get::<_, String>(13)?,
+                fila.get::<_, String>(14)?,
             ))
         },
     )?;
@@ -182,6 +194,7 @@ fn construir_reporte_recaudo(
             horas_cobradas,
             valor_tarifa,
             total,
+            tipo_pago,
             usuario_correo,
             usuario_cedula,
         ) = fila?;
@@ -207,6 +220,7 @@ fn construir_reporte_recaudo(
             horas_cobradas,
             valor_tarifa,
             total,
+            tipo_pago: parse_tipo_pago_bd(&tipo_pago)?,
             usuario_correo,
             usuario_cedula,
         });
@@ -365,6 +379,7 @@ fn csv_recaudo(reporte: &ReporteRecaudoDto) -> Result<String, AppError> {
             "horas_cobradas",
             "valor_tarifa",
             "total",
+            "tipo_pago",
             "usuario_correo",
             "usuario_cedula",
         ])
@@ -383,6 +398,7 @@ fn csv_recaudo(reporte: &ReporteRecaudoDto) -> Result<String, AppError> {
                 salida.horas_cobradas.to_string(),
                 salida.valor_tarifa.to_string(),
                 salida.total.to_string(),
+                salida.tipo_pago.as_str().to_string(),
                 salida.usuario_correo.clone(),
                 salida.usuario_cedula.clone(),
             ])
