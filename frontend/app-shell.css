@@ -1193,7 +1193,7 @@ a.stay-ticket {
 
 .receipt-sheet .rs-rates-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px;
+  grid-template-columns: minmax(0, 1fr) 108px;
   gap: 8px;
   align-items: center;
   margin-top: 4px;
@@ -1211,8 +1211,8 @@ a.stay-ticket {
 }
 
 .receipt-sheet .rs-qr {
-  width: 68px;
-  height: 68px;
+  width: 104px;
+  height: 104px;
   background: #fff;
 }
 

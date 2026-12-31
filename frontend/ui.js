@@ -42,8 +42,7 @@
   const RECEIPT_BUSINESS = {
     name: 'Parqueadero Parque La Marina',
     address: 'Cl. 30, Cartagena de Indias, Bolívar',
-    schedule: 'LUNES A DOMINGO 6 AM - 10 PM',
-    footer: 'Web And Net S.A.S - Cartagena'
+    schedule: 'LUNES A DOMINGO 6 AM - 10 PM'
   };
 
   const RECEIPT_RATES = {
@@ -173,56 +172,68 @@
     return `${pad2(hours12)}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())} ${suffix}`;
   }
 
-  function receiptQrSvg(seed, label) {
-    const size = 25;
-    let hash = 2166136261;
-    const text = String(seed || 'GARITA');
-    for (let index = 0; index < text.length; index += 1) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619) >>> 0;
+  function receiptQrSvg(payload, label) {
+    const qrFactory = window.qrcode;
+    if (typeof qrFactory !== 'function' || !payload) return '';
+    if (qrFactory.stringToBytesFuncs && qrFactory.stringToBytesFuncs['UTF-8']) {
+      qrFactory.stringToBytes = qrFactory.stringToBytesFuncs['UTF-8'];
     }
-    const nextBit = () => {
-      hash ^= hash << 13;
-      hash ^= hash >>> 17;
-      hash ^= hash << 5;
-      hash >>>= 0;
-      return hash & 1;
-    };
-    const finderOrigins = [[2, 2], [16, 2], [2, 16]];
-    const inFinderZone = (x, y) => finderOrigins.some(([ox, oy]) => x >= ox - 1 && x <= ox + 7 && y >= oy - 1 && y <= oy + 7);
-    const finderModule = (x, y) => {
-      for (const [ox, oy] of finderOrigins) {
-        const dx = x - ox;
-        const dy = y - oy;
-        if (dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6) {
-          if (dx === 0 || dy === 0 || dx === 6 || dy === 6) return 1;
-          if (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4) return 1;
-          return 0;
-        }
-      }
-      return 0;
-    };
+    let qr;
+    try {
+      qr = qrFactory(0, 'L');
+      qr.addData(String(payload), 'Byte');
+      qr.make();
+    } catch (error) {
+      return '';
+    }
+    const count = qr.getModuleCount();
+    const margin = 4;
+    const size = count + margin * 2;
     const cells = [];
-    for (let y = 0; y < size; y += 1) {
-      for (let x = 0; x < size; x += 1) {
-        const finder = finderModule(x, y);
-        if (inFinderZone(x, y)) {
-          if (finder) cells.push(`M${x} ${y}h1v1h-1z`);
-          continue;
-        }
-        if ((x === 6 && y % 2 === 0) || (y === 6 && x % 2 === 0)) {
-          cells.push(`M${x} ${y}h1v1h-1z`);
-          continue;
-        }
-        if (nextBit()) cells.push(`M${x} ${y}h1v1h-1z`);
+    for (let row = 0; row < count; row += 1) {
+      for (let col = 0; col < count; col += 1) {
+        if (qr.isDark(row, col)) cells.push(`M${col + margin} ${row + margin}h1v1h-1z`);
       }
     }
-    return `<svg class="rs-qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="Código QR del tiquete">
+    const aria = label ? `Código QR del tiquete ${label}` : 'Código QR del tiquete';
+    return `<svg class="rs-qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="${escapeHtml(aria)}">
       <rect width="${size}" height="${size}" fill="#fff"/>
       <path d="${cells.join('')}" fill="#000"/>
-      <rect x="8.5" y="9.5" width="8" height="6" rx="0.6" fill="#fff"/>
-      <text x="12.5" y="13.8" text-anchor="middle" font-family="Arial, sans-serif" font-size="2.4" font-weight="700" fill="#000">${escapeHtml(label || '')}</text>
     </svg>`;
+  }
+
+  function buildReceiptQrPayload({ tipo, datos, tiquete }) {
+    if (!datos) return '';
+    const esSalida = tipo === 'SALIDA';
+    const codigo = (tiquete && tiquete.codigo) || datos.codigo || '';
+    const placa = String(datos.placa || '').toUpperCase();
+    const parque = datos.parqueadero || 'A';
+    const tipoVehiculo = String(datos.tipo_vehiculo || '').toUpperCase();
+    const operador = datos.registrado_por && datos.registrado_por.nombre_completo
+      ? datos.registrado_por.nombre_completo
+      : actorName(state.actor);
+    const cedula = datos.registrado_por && datos.registrado_por.cedula
+      ? ` (${fmtDoc(datos.registrado_por.cedula)})`
+      : '';
+    const lines = [
+      RECEIPT_BUSINESS.name.toUpperCase(),
+      `TIPO: ${esSalida ? 'SALIDA' : 'INGRESO'}`,
+      `TIQUETE: ${codigo}`,
+      `PLACA: ${placa}`,
+      `VEHICULO: ${tipoVehiculo}`,
+      `PARQUEADERO: ${parque}`
+    ];
+    if (esSalida) {
+      lines.push(`FECHA INGRESO: ${fmtTicketDate(datos.ingreso_en)}`);
+      lines.push(`FECHA SALIDA: ${fmtTicketDate(datos.salida_en)}`);
+      lines.push(`PERMANENCIA: ${datos.permanencia_texto || ''}`);
+      lines.push(`HORAS COBRADAS: ${datos.modalidad === 'TARIFA_UNICA' ? 'TARIFA UNICA' : String(datos.horas_cobradas ?? 0)}`);
+      lines.push(`TOTAL: ${fmtPesos(datos.total || 0)}`);
+    } else {
+      lines.push(`FECHA INGRESO: ${fmtTicketDate(datos.ingreso_en)}`);
+    }
+    lines.push(`OPERADOR: ${operador}${cedula}`);
+    return lines.join('\n');
   }
 
   function buildReceiptHtml({ tipo, datos, tiquete }) {
@@ -238,6 +249,7 @@
       ? datos.registrado_por.nombre_completo
       : actorName(state.actor);
     const qrLabel = fmtReceiptDate(fechaHora).slice(0, 5);
+    const qrPayload = buildReceiptQrPayload({ tipo, datos, tiquete });
     const salidaExtra = esSalida
       ? `<div class="rs-rule"></div>
         <div class="rs-row"><span class="rs-strong">SALIDA DE VEHICULO</span></div>
@@ -255,7 +267,7 @@
       <div class="rs-title">${esSalida ? 'SALIDA DE VEHICULO' : 'ENTRADA DE VEHICULO'}</div>
       <div class="rs-row rs-row--fecha"><span>FECHA:</span><span>${escapeHtml(fmtReceiptDate(fechaHora))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(fechaHora))}</span></div>
       <div class="rs-row rs-row--plate"><span>IDENTIFICACION: PLACA</span><strong>${escapeHtml(placa)}</strong></div>
-      <div class="rs-row"><span>ESTADO: SEGUN REGISTRO CCTV</span></div>
+      <div class="rs-row"><span>ESTADO: ${esSalida ? 'SALIDA' : 'INGRESO'}</span></div>
       <div class="rs-row"><span>TIPO: ${escapeHtml(tipoVehiculo)}</span></div>
       <div class="rs-rule rs-rule--double"></div>
       <div class="rs-row rs-row--split"><span>TURNO: Sistema</span><span>PARQUEADERO: ${escapeHtml(parque)}</span></div>
@@ -267,7 +279,7 @@
           <div>MOTOCICLETA: ${escapeHtml(tarifas.MOTO)}</div>
           <div class="rs-schedule">Horarios:<br>${escapeHtml(RECEIPT_BUSINESS.schedule)}</div>
         </div>
-        <div class="rs-qr-wrap">${receiptQrSvg(placa + codigo, qrLabel)}</div>
+        <div class="rs-qr-wrap">${receiptQrSvg(qrPayload, qrLabel)}</div>
       </div>
       ${salidaExtra}
       <div class="rs-rule rs-rule--text">============ INFORMACION AL USUARIO ============</div>
@@ -280,7 +292,6 @@
         <div>-Daños por casos fortuitos o accidentes provocados por fenómenos naturales o causas de fuerza mayor ajenas al parqueadero.</div>
       </div>
       <footer class="rs-footer">
-        <div>${escapeHtml(RECEIPT_BUSINESS.footer)}</div>
         <div>Atendido por: ${escapeHtml(operador)}${codigo ? ` · ${escapeHtml(codigo)}` : ''}</div>
       </footer>
     </article>`;
@@ -958,15 +969,6 @@
 
   async function setActor(actor) {
     state.actor = actor || null;
-    try {
-      if (state.actor && state.actor.perfil !== 'ADMINISTRADOR') {
-        window.localStorage.setItem(ACTOR_KEY, state.actor.id);
-      } else if (!state.actor) {
-        window.localStorage.removeItem(ACTOR_KEY);
-      }
-    } catch (error) {
-      /* sin almacenamiento local */
-    }
     applyActorToUI();
     if ((currentView === 'tarifas' || currentView === 'logs') && !isAdminActor()) {
       showView(state.actor ? 'entrada' : 'registro', { writeHash: true });
@@ -1020,26 +1022,6 @@
     }
   }
 
-  function renderActorSelect() {
-    const selects = [$('#entryActorSelect'), $('#exitActorSelect')].filter(Boolean);
-    if (selects.length) {
-      const operadores = state.actores.filter((actor) => actor.perfil !== 'ADMINISTRADOR');
-      const actorEsOperador = Boolean(state.actor && state.actor.perfil !== 'ADMINISTRADOR');
-      let options = '';
-      if (!actorEsOperador) options += '<option value="">Selecciona un operador…</option>';
-      options += operadores.length
-        ? operadores.map((actor) => (
-            `<option value="${escapeHtml(actor.id)}">${escapeHtml(actorName(actor))} · ${escapeHtml(perfilLabel(actor.perfil))}</option>`
-          )).join('')
-        : '<option value="">Sin operadores activos</option>';
-      selects.forEach((select) => {
-        select.innerHTML = options;
-        select.value = actorEsOperador ? state.actor.id : '';
-      });
-    }
-    updateActorInfo();
-  }
-
   async function loadActores() {
     await loadTiposDocumento();
     renderRegistroPreviewSafe();
@@ -1058,15 +1040,8 @@
       showToast(errorMessage(error), 'error');
     }
 
-    const operadores = state.actores.filter((item) => item.perfil !== 'ADMINISTRADOR');
-    let storedId = null;
-    try { storedId = window.localStorage.getItem(ACTOR_KEY); } catch (error) { storedId = null; }
-
-    let actor = storedId ? operadores.find((item) => item.id === storedId) : null;
-    if (!actor) actor = operadores[0] || null;
-
-    await setActor(actor || null);
-    renderActorSelect();
+    // Siempre se exige registrar al operador del turno antes de operar.
+    await setActor(null);
   }
 
   function renderRegistroPreviewSafe() {
@@ -1167,7 +1142,6 @@
           const existente = await findExistingOperador();
           if (existente) {
             await setActor(existente);
-            renderActorSelect();
             form.reset();
             [tipoSelect, numberInput, nameInput].forEach((input) => invalidate(input, false));
             renderOperatorCard();
