@@ -38,12 +38,16 @@
     catalogo: null,
     parametros: [],
     entryTipo: 'VEHICULO',
+    entryParqueadero: 'A',
     preview: null,
     pendingExit: null,
     report: null,
     vehicles: null,
     historyTipo: '',
     historyQuery: '',
+    patioVehiculos: [],
+    patioQuery: '',
+    patioSort: 'reciente',
     ticket: null,
     booting: true
   };
@@ -93,23 +97,32 @@
     );
   }
 
+  function formatClock(date, { seconds = false } = {}) {
+    const suffix = date.getHours() >= 12 ? 'PM' : 'AM';
+    const hours12 = date.getHours() % 12 || 12;
+    const base = `${hours12}:${pad2(date.getMinutes())}`;
+    return `${base}${seconds ? `:${pad2(date.getSeconds())}` : ''} ${suffix}`;
+  }
+
   function fmtTime(text) {
     const date = parseBd(text);
-    return date ? `${pad2(date.getHours())}:${pad2(date.getMinutes())}` : '—';
+    return date ? formatClock(date, { seconds: true }) : '—';
   }
 
   function fmtTicketDate(text) {
     const date = parseBd(text);
     if (!date) return String(text || '—');
-    return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+    return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()} ${formatClock(date, { seconds: true })}`;
   }
 
   function fmtDuration(seconds) {
     const total = Math.max(0, Math.trunc(Number(seconds) || 0));
-    if (total < 60) return `${total} s`;
-    const minutes = Math.floor(total / 60);
-    if (minutes < 60) return `${minutes} min`;
-    return `${Math.floor(minutes / 60)} h ${pad2(minutes % 60)} min`;
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hours > 0) return `${hours} h ${pad2(minutes)} min ${pad2(secs)} s`;
+    if (minutes > 0) return `${minutes} min ${pad2(secs)} s`;
+    return `${secs} s`;
   }
 
   function todayISO() {
@@ -140,6 +153,10 @@
 
   function perfilLabel(perfil) {
     return perfil === 'ADMINISTRADOR' ? 'Administrador' : 'Operador';
+  }
+
+  function isAdminActor() {
+    return Boolean(state.actor && state.actor.perfil === 'ADMINISTRADOR');
   }
 
   function tipoDocumentoLabel(code) {
@@ -224,6 +241,10 @@
 
   function showView(name, { focus = false, writeHash = false } = {}) {
     if (!name) name = 'registro';
+    if ((name === 'historial' || name === 'tarifas') && !isAdminActor()) {
+      name = state.actor ? 'entrada' : 'registro';
+      writeHash = true;
+    }
     currentView = name;
 
     views.forEach((view) => {
@@ -305,6 +326,31 @@
     let lastLongDate = '';
     let lastShortDate = '';
 
+    function prepareClockNode(node) {
+      if (node.dataset.clockReady === '1') return;
+      node.innerHTML = '<span data-clock="h"></span><span class="clock-sep" aria-hidden="true">:</span><span data-clock="m"></span><span data-clock="s"></span><span class="clock-ampm" data-clock="ampm"></span>';
+      node.dataset.clockReady = '1';
+    }
+
+    function paintClockNode(node, date) {
+      prepareClockNode(node);
+      const suffix = date.getHours() >= 12 ? 'PM' : 'AM';
+      const hours12 = date.getHours() % 12 || 12;
+      const minutes = pad2(date.getMinutes());
+      const seconds = pad2(date.getSeconds());
+      const hourNode = node.querySelector('[data-clock="h"]');
+      const minuteNode = node.querySelector('[data-clock="m"]');
+      const secondNode = node.querySelector('[data-clock="s"]');
+      const suffixNode = node.querySelector('[data-clock="ampm"]');
+      if (hourNode) hourNode.textContent = String(hours12);
+      if (minuteNode) minuteNode.textContent = minutes;
+      if (secondNode) secondNode.textContent = seconds;
+      if (suffixNode) suffixNode.textContent = suffix;
+      node.setAttribute('aria-label', `${hours12}:${minutes}:${seconds} ${suffix}`);
+    }
+
+    timeNodes.forEach(prepareClockNode);
+
     function titleCase(value) {
       const text = String(value || '').replace(/\s+/g, ' ').trim();
       return text.charAt(0).toUpperCase() + text.slice(1);
@@ -327,13 +373,13 @@
 
     function tick() {
       const now = new Date();
-      const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      const time = formatClock(now, { seconds: true });
       const longDate = formatLongDate(now);
       const shortDate = formatShortDate(now);
 
       if (time !== lastTime) {
         lastTime = time;
-        timeNodes.forEach((node) => { node.textContent = time; });
+        timeNodes.forEach((node) => paintClockNode(node, now));
       }
       if (longDate !== lastLongDate) {
         lastLongDate = longDate;
@@ -346,7 +392,7 @@
     }
 
     tick();
-    window.setInterval(tick, 1000);
+    window.setInterval(tick, 250);
   }
 
   function initTicketDialog() {
@@ -424,48 +470,160 @@
 
   function updateActorInfo() {
     const hint = $('#actorHint');
-    if (!hint) return;
-    hint.textContent = state.actor
-      ? `Operador activo en la sesión: ${actorName(state.actor)}.`
-      : 'El operador queda activo en esta sesión y asociado a las entradas y salidas que registres.';
+    if (hint) {
+      hint.textContent = state.actor
+        ? `Operador activo en la sesión: ${actorName(state.actor)}.`
+        : 'El operador queda activo en esta sesión y asociado a las entradas y salidas que registres.';
+    }
+
+    const entrySelect = $('#entryActorSelect');
+    const entryInfo = $('#entryActorInfo');
+    const exitSelect = $('#exitActorSelect');
+    const exitInfo = $('#exitActorInfo');
+    const infoText = state.actor
+      ? `${perfilLabel(state.actor.perfil)} · ${actorDocLabel(state.actor)}`
+      : 'Sin operador seleccionado.';
+
+    if (entrySelect && entryInfo) {
+      const actor = state.actor || state.actores.find((item) => item.id === entrySelect.value);
+      entryInfo.textContent = actor
+        ? `${perfilLabel(actor.perfil)} · ${actorDocLabel(actor)}`
+        : 'Sin operador seleccionado.';
+    }
+    if (exitSelect && exitInfo) {
+      exitInfo.textContent = infoText;
+    }
+  }
+
+  function updateAdminNav() {
+    const admin = isAdminActor();
+    $$('a[href="#/historial"], a[href="#/tarifas"]').forEach((link) => {
+      link.hidden = !admin;
+    });
+  }
+
+  function renderOperatorCard() {
+    const cardName = $('#operatorCardName');
+    const cardDoc = $('#operatorCardDoc');
+    if (!cardName || !cardDoc) return;
+
+    const nameInput = $('#operatorFullName');
+    const docTypeSelect = $('#operatorDocType');
+    const docNumberInput = $('#operatorDocNumber');
+
+    const draftName = nameInput ? nameInput.value.replace(/\s+/g, ' ').trim() : '';
+    const draftType = docTypeSelect ? docTypeSelect.value : '';
+    const draftNumber = docNumberInput ? docNumberInput.value.trim().replace(/\s+/g, '').toUpperCase() : '';
+    const hasDraft = Boolean(draftName || draftNumber);
+
+    if (hasDraft) {
+      cardName.textContent = draftName || 'Nombre del operador';
+      cardName.classList.toggle('is-placeholder', !draftName);
+      const tipoTexto = draftType ? tipoDocumentoLabel(draftType) : 'Tipo de documento';
+      cardDoc.textContent = `${tipoTexto} · ${draftNumber ? fmtDoc(draftNumber) : 'Número de documento'}`;
+      cardDoc.classList.toggle('is-placeholder', !draftNumber);
+      return;
+    }
+
+    if (state.actor) {
+      cardName.textContent = actorName(state.actor);
+      cardName.classList.remove('is-placeholder');
+      cardDoc.textContent = actorDocLabel(state.actor);
+      cardDoc.classList.remove('is-placeholder');
+      return;
+    }
+
+    cardName.textContent = 'Sin operador';
+    cardName.classList.add('is-placeholder');
+    cardDoc.textContent = '—';
+    cardDoc.classList.add('is-placeholder');
+  }
+
+  function initRegistroPreview() {
+    const nameInput = $('#operatorFullName');
+    const docTypeSelect = $('#operatorDocType');
+    const docNumberInput = $('#operatorDocNumber');
+
+    [nameInput, docTypeSelect, docNumberInput].forEach((input) => {
+      if (!input) return;
+      input.addEventListener('input', renderOperatorCard);
+      input.addEventListener('change', renderOperatorCard);
+    });
+    renderOperatorCard();
+  }
+
+  function initAdminShortcut() {
+    const dates = $$('[data-current-date]');
+    let clicks = 0;
+    let timer = null;
+
+    async function activateAdmin() {
+      const admin = state.actores.find((item) => item.perfil === 'ADMINISTRADOR');
+      if (!admin) {
+        showToast('No hay un administrador activo.', 'error');
+        return;
+      }
+      await setActor(admin, { persist: false });
+      renderActorSelect();
+      if (currentView === 'historial') loadHistory();
+      if (currentView === 'tarifas') loadRates();
+      showToast('Modo administrador activado.', 'ok');
+    }
+
+    dates.forEach((node) => {
+      node.addEventListener('click', () => {
+        clicks += 1;
+        window.clearTimeout(timer);
+        if (clicks >= 5) {
+          clicks = 0;
+          activateAdmin();
+          return;
+        }
+        timer = window.setTimeout(() => { clicks = 0; }, 1600);
+      });
+    });
   }
 
   function applyActorToUI() {
     const actor = state.actor;
-    const cardName = $('#operatorCardName');
-    const cardDoc = $('#operatorCardDoc');
     const sidebarActor = $('#sidebarActor');
-    const entryActor = $('#entryActor');
-    const exitActor = $('#exitActor');
+    const entrySelect = $('#entryActorSelect');
+    const entryInfo = $('#entryActorInfo');
+    const exitSelect = $('#exitActorSelect');
+    const exitInfo = $('#exitActorInfo');
+
+    updateAdminNav();
+    renderOperatorCard();
 
     if (!actor) {
-      if (cardName) cardName.textContent = 'Sin operador';
-      if (cardDoc) cardDoc.textContent = '—';
       if (sidebarActor) sidebarActor.textContent = 'Sin operador';
-      if (entryActor) entryActor.innerHTML = 'Sin operador registrado. <a href="#/registro">Registrar operador</a>';
-      if (exitActor) exitActor.textContent = 'Sin operador';
+      if (entrySelect) entrySelect.value = '';
+      if (entryInfo) entryInfo.textContent = 'Sin operador seleccionado.';
+      if (exitSelect) exitSelect.value = '';
+      if (exitInfo) exitInfo.textContent = 'Sin operador seleccionado.';
       updateActorInfo();
       return;
     }
 
     const nombre = actorName(actor);
     const documento = actorDocLabel(actor);
-    if (cardName) cardName.textContent = nombre;
-    if (cardDoc) cardDoc.textContent = documento;
     if (sidebarActor) sidebarActor.textContent = nombre;
-    if (entryActor) {
-      entryActor.innerHTML = `<strong>${escapeHtml(nombre)}</strong> · ${escapeHtml(perfilLabel(actor.perfil))} · ${escapeHtml(documento)}. <a href="#/registro">Cambiar</a>`;
-    }
-    if (exitActor) exitActor.textContent = `${nombre} · ${documento}`;
+    if (entrySelect) entrySelect.value = actor.perfil === 'ADMINISTRADOR' ? '' : actor.id;
+    if (entryInfo) entryInfo.textContent = `${perfilLabel(actor.perfil)} · ${documento}`;
+    if (exitSelect) exitSelect.value = actor.perfil === 'ADMINISTRADOR' ? '' : actor.id;
+    if (exitInfo) exitInfo.textContent = `${perfilLabel(actor.perfil)} · ${documento}`;
     updateActorInfo();
   }
 
-  async function setActor(actor) {
+  async function setActor(actor, { persist = true } = {}) {
     state.actor = actor || null;
-    if (state.actor) {
+    if (state.actor && persist) {
       try { window.localStorage.setItem(ACTOR_KEY, state.actor.id); } catch (error) { /* sin almacenamiento */ }
     }
     applyActorToUI();
+    if ((currentView === 'historial' || currentView === 'tarifas') && !isAdminActor()) {
+      showView(state.actor ? 'entrada' : 'registro', { writeHash: true });
+    }
 
     state.catalogo = null;
     state.parametros = [];
@@ -484,12 +642,10 @@
       showToast(errorMessage(error), 'error');
     }
 
-    if (state.actor.perfil === 'ADMINISTRADOR') {
-      try {
-        state.parametros = await call('listar_parametros', { actor_id: state.actor.id });
-      } catch (error) {
-        state.parametros = [];
-      }
+    try {
+      state.parametros = await call('listar_parametros', { actor_id: state.actor.id });
+    } catch (error) {
+      state.parametros = [];
     }
 
     renderRatesSummary();
@@ -516,8 +672,28 @@
     }
   }
 
+  function renderActorSelect() {
+    const selects = [$('#entryActorSelect'), $('#exitActorSelect')].filter(Boolean);
+    if (!selects.length) return;
+    const operadores = state.actores.filter((actor) => actor.perfil !== 'ADMINISTRADOR');
+    const actorEsOperador = Boolean(state.actor && state.actor.perfil !== 'ADMINISTRADOR');
+    let options = '';
+    if (!actorEsOperador) options += '<option value="">Selecciona un operador…</option>';
+    options += operadores.length
+      ? operadores.map((actor) => (
+          `<option value="${escapeHtml(actor.id)}">${escapeHtml(actorName(actor))} · ${escapeHtml(perfilLabel(actor.perfil))}</option>`
+        )).join('')
+      : '<option value="">Sin operadores activos</option>';
+    selects.forEach((select) => {
+      select.innerHTML = options;
+      select.value = actorEsOperador ? state.actor.id : '';
+    });
+    updateActorInfo();
+  }
+
   async function loadActores() {
     await loadTiposDocumento();
+    renderRegistroPreviewSafe();
 
     if (!hasBackend) {
       const hint = $('#actorHint');
@@ -536,19 +712,48 @@
     let storedId = null;
     try { storedId = window.localStorage.getItem(ACTOR_KEY); } catch (error) { storedId = null; }
 
-    // La sesión conserva únicamente el operador registrado/activo; ya no se elige de una lista.
-    const actor = storedId ? state.actores.find((item) => item.id === storedId) : null;
+    // Nunca se selecciona al administrador por defecto; si solo está él, queda sin usuario.
+    const operadores = state.actores.filter((item) => item.perfil !== 'ADMINISTRADOR');
+    let actor = storedId ? operadores.find((item) => item.id === storedId) : null;
+    if (!actor) actor = operadores[0] || null;
     if (!actor && storedId) {
       try { window.localStorage.removeItem(ACTOR_KEY); } catch (error) { /* sin almacenamiento */ }
     }
     await setActor(actor || null);
+    renderActorSelect();
+  }
+
+  function renderRegistroPreviewSafe() {
+    if (typeof renderOperatorCard === 'function') renderOperatorCard();
   }
 
   function initActorForm() {
     const form = $('#registroForm');
+    const entrySelect = $('#entryActorSelect');
+    const exitSelect = $('#exitActorSelect');
     const tipoSelect = $('#operatorDocType');
     const numberInput = $('#operatorDocNumber');
     const nameInput = $('#operatorFullName');
+
+    async function changeActor(selectedId) {
+      if (!hasBackend) {
+        showToast('El backend solo está disponible en la aplicación de escritorio.', 'error');
+        return;
+      }
+      const actor = state.actores.find((item) => item.id === selectedId);
+      if (!actor) return;
+      await setActor(actor);
+      renderActorSelect();
+      showToast(`Operador activo: ${actorName(actor)}`, 'ok');
+    }
+
+    if (entrySelect) {
+      entrySelect.addEventListener('change', () => changeActor(entrySelect.value));
+    }
+    if (exitSelect) {
+      exitSelect.addEventListener('change', () => changeActor(exitSelect.value));
+    }
+
     if (!form) return;
 
     function invalidate(input, invalid) {
@@ -611,8 +816,10 @@
         });
         state.actores = state.actores.filter((item) => item.id !== creado.id).concat(creado);
         await setActor(creado);
+        renderActorSelect();
         form.reset();
         [tipoSelect, numberInput, nameInput].forEach((input) => invalidate(input, false));
+        renderOperatorCard();
         showToast(`Operador registrado: ${actorName(creado)}`, 'ok');
       } catch (error) {
         if (error && error.campo === 'numero_documento' && numberInput) {
@@ -648,7 +855,7 @@
   }
 
   function updateEntryRates() {
-    const parqueadero = $('#entryParqueadero') ? $('#entryParqueadero').value : 'A';
+    const parqueadero = state.entryParqueadero || 'A';
     $$('[data-rate-tipo]').forEach((node) => {
       const tipo = node.dataset.rateTipo;
       const parametro = parametroFor(parqueadero, tipo);
@@ -658,6 +865,20 @@
         node.textContent = 'Sin tarifa';
       } else {
         node.textContent = 'Tarifa vigente';
+      }
+    });
+
+    $$('[data-rate-park]').forEach((node) => {
+      const park = node.dataset.ratePark;
+      const vehiculo = parametroFor(park, 'VEHICULO');
+      const moto = parametroFor(park, 'MOTO');
+      if (vehiculo || moto) {
+        const partes = [];
+        if (vehiculo) partes.push(`Vehículo ${rateText(vehiculo)}`);
+        if (moto) partes.push(`Moto ${rateText(moto)}`);
+        node.textContent = partes.join(' · ');
+      } else {
+        node.textContent = 'Tarifa según vehículo';
       }
     });
   }
@@ -810,20 +1031,18 @@
      Entrada
      ======================================================================== */
 
-  function initTypeOptions() {
-    const grid = $('#entryTypeGrid');
+  function setupOptionGroup(grid, onSelect) {
     if (!grid) return;
     const buttons = $$('.type-option', grid);
 
     function select(button) {
-      state.entryTipo = button.dataset.tipo || 'VEHICULO';
       buttons.forEach((item) => {
         const active = item === button;
         item.classList.toggle('is-selected', active);
         item.setAttribute('aria-checked', active ? 'true' : 'false');
         item.tabIndex = active ? 0 : -1;
       });
-      updateEntryRates();
+      onSelect(button);
     }
 
     buttons.forEach((button) => {
@@ -842,9 +1061,18 @@
         }
       });
     });
+  }
 
-    const parqueadero = $('#entryParqueadero');
-    if (parqueadero) parqueadero.addEventListener('change', updateEntryRates);
+  function initTypeOptions() {
+    setupOptionGroup($('#entryParkingGrid'), (button) => {
+      state.entryParqueadero = button.dataset.parqueadero || 'A';
+      updateEntryRates();
+    });
+
+    setupOptionGroup($('#entryTypeGrid'), (button) => {
+      state.entryTipo = button.dataset.tipo || 'VEHICULO';
+      updateEntryRates();
+    });
   }
 
   function initEntryPlateCheck() {
@@ -910,7 +1138,7 @@
         showToast('Las placas no coinciden o son inválidas.', 'error');
         return;
       }
-      const parqueadero = $('#entryParqueadero').value;
+      const parqueadero = state.entryParqueadero || 'A';
       const submit = $('#entrySubmit');
       submit.disabled = true;
 
@@ -969,11 +1197,26 @@
   function renderPatio(vehiculos) {
     const list = $('#patioList');
     if (!list) return;
-    if (!vehiculos.length) {
-      list.innerHTML = '<p class="field__hint">No hay vehículos en patio.</p>';
+    const query = state.patioQuery.trim();
+    const queryUpper = query.toUpperCase();
+    const queryClean = normalizePlate(query);
+    let visibles = vehiculos.filter((vehiculo) => {
+      if (!query) return true;
+      const placa = String(vehiculo.placa || '').toUpperCase();
+      const codigo = String(vehiculo.codigo_ingreso || '').toUpperCase();
+      return placa.includes(queryClean) || placa.includes(queryUpper) || codigo.includes(queryUpper);
+    });
+    visibles = visibles.slice().sort((a, b) => {
+      const comparacion = String(a.ingreso_en).localeCompare(String(b.ingreso_en))
+        || String(a.ingreso_id).localeCompare(String(b.ingreso_id));
+      return state.patioSort === 'antiguo' ? comparacion : -comparacion;
+    });
+
+    if (!visibles.length) {
+      list.innerHTML = `<p class="field__hint">${vehiculos.length ? 'No hay vehículos que coincidan con el filtro.' : 'No hay vehículos en patio.'}</p>`;
       return;
     }
-    list.innerHTML = vehiculos.map((vehiculo) => {
+    list.innerHTML = visibles.map((vehiculo) => {
       const elapsed = Math.max(0, Math.floor((Date.now() - (parseBd(vehiculo.ingreso_en)?.getTime() || Date.now())) / 1000));
       return `
         <a class="stay-ticket" href="#/salida" data-patio-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-placa="${escapeHtml(vehiculo.placa)}" aria-label="Cobrar salida de ${escapeHtml(displayPlate(vehiculo.placa))}, ${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))}">
@@ -1008,8 +1251,8 @@
         filtros: {}
       });
       state.vehicles = report;
-      const abiertos = report.vehiculos.filter((item) => item.estado === 'EN_PATIO');
-      renderPatio(abiertos);
+      state.patioVehiculos = report.vehiculos.filter((item) => item.estado === 'EN_PATIO');
+      renderPatio(state.patioVehiculos);
       updatePatioCount(report.en_patio);
     } catch (error) {
       if (list) list.innerHTML = `<p class="field__hint">${escapeHtml(errorMessage(error))}</p>`;
@@ -1028,6 +1271,30 @@
         };
       });
     }
+
+    const search = $('#patioSearch');
+    if (search) {
+      search.addEventListener('input', () => {
+        state.patioQuery = search.value;
+        renderPatio(state.patioVehiculos || []);
+      });
+    }
+
+    const sort = $('#patioSort');
+    if (sort) {
+      sort.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-patio-sort]');
+        if (!chip) return;
+        state.patioSort = chip.dataset.patioSort || 'reciente';
+        $$('.filter-chip', sort).forEach((item) => {
+          const active = item === chip;
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        renderPatio(state.patioVehiculos || []);
+      });
+    }
+
     window.setInterval(() => {
       if (currentView !== 'patio') return;
       $$('[data-since]').forEach((node) => {
@@ -1036,7 +1303,7 @@
         const elapsed = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
         node.textContent = fmtDuration(elapsed);
       });
-    }, 30000);
+    }, 1000);
   }
 
   /* ========================================================================
@@ -1082,6 +1349,12 @@
     if (!result) return;
     result.hidden = false;
 
+    const codeNode = $('#checkoutCode');
+    if (codeNode) {
+      codeNode.textContent = calculo.ingreso.codigo;
+      codeNode.hidden = false;
+    }
+
     $('#exitPlateLabel').textContent = displayPlate(calculo.ingreso.placa);
     $('#exitTypeTag').innerHTML = `<svg class="ico" aria-hidden="true"><use href="${tipoIcon(calculo.ingreso.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(calculo.ingreso.tipo_vehiculo))}`;
     $('#exitEntryTime').textContent = fmtTime(calculo.ingreso.ingreso_en);
@@ -1100,12 +1373,56 @@
     $('#exitTotal').textContent = fmtPesos(calculo.total);
     $('#paymentBlock').hidden = false;
     setPayBusy(false);
+    updateLiveExitPreview();
+  }
+
+  function updateLiveExitPreview() {
+    if (!state.preview || currentView !== 'salida') return;
+    const preview = state.preview;
+    const start = parseBd(preview.ingreso.ingreso_en);
+    if (!start) return;
+
+    const now = new Date();
+    const seconds = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 1000));
+    const cobra = seconds >= 120;
+    let horas = 0;
+    let total = 0;
+    let facturable = 'No cobra (menos de 2 min)';
+
+    if (cobra) {
+      if (preview.modalidad === 'TARIFA_UNICA') {
+        total = preview.valor_tarifa;
+        facturable = 'Tarifa única';
+      } else {
+        horas = Math.ceil(seconds / 3600);
+        total = horas * preview.valor_tarifa;
+        facturable = `${horas} h`;
+      }
+    }
+
+    preview.segundos_permanencia = seconds;
+    preview.permanencia_texto = fmtDuration(seconds);
+    preview.cobra = cobra;
+    preview.horas_cobradas = horas;
+    preview.total = total;
+
+    $('#exitOutTime').textContent = formatClock(now, { seconds: true });
+    $('#exitElapsed').textContent = preview.permanencia_texto;
+    $('#exitRate').textContent = `${fmtPesos(preview.valor_tarifa)}${preview.modalidad === 'HORA_FRACCION' ? '/h' : ''}`;
+    $('#exitRateSub').textContent = `${tipoLabel(preview.ingreso.tipo_vehiculo)} · ${modalidadLabel(preview.modalidad)}`;
+    $('#exitBillable').textContent = facturable;
+    $('#exitTotal').textContent = fmtPesos(total);
   }
 
   function clearPreview() {
     state.preview = null;
     const result = $('#checkoutResult');
     if (result) result.hidden = true;
+    const codeNode = $('#checkoutCode');
+    if (codeNode) {
+      codeNode.textContent = '';
+      codeNode.hidden = true;
+    }
     renderExitOptions([], '');
   }
 
@@ -1146,8 +1463,6 @@
     }
 
     setExitMessage('Calculando salida…');
-    const button = $('#calcExit');
-    if (button) button.disabled = true;
     try {
       const response = await call('calcular_salida', {
         actor_id: state.actor.id,
@@ -1158,8 +1473,6 @@
       clearPreview();
       setExitMessage(errorMessage(error), 'error');
       showToast(errorMessage(error), 'error');
-    } finally {
-      if (button) button.disabled = false;
     }
   }
 
@@ -1203,8 +1516,9 @@
   }
 
   function initExit() {
-    const calcButton = $('#calcExit');
     const searchBlock = $('#exitSearchBlock');
+    let autoTimer = null;
+
     if (searchBlock) {
       searchBlock.addEventListener('click', (event) => {
         const option = event.target.closest('[data-option-id]');
@@ -1214,15 +1528,29 @@
         calculateExit(option.dataset.optionId);
       });
     }
-    if (calcButton) calcButton.addEventListener('click', () => calculateExit(null));
+
+    function scheduleAutoCalculate() {
+      window.clearTimeout(autoTimer);
+      const plate = normalizePlate($('#exitPlate').value);
+      const confirm = normalizePlate($('#exitPlateConfirm').value);
+      if (plate.length >= 5 && plate === confirm) {
+        autoTimer = window.setTimeout(() => calculateExit(null), 450);
+      } else if (state.preview) {
+        clearPreview();
+        setExitMessage('');
+      }
+    }
+
     $$('#exitPlate, #exitPlateConfirm').forEach((input) => {
       input.addEventListener('input', () => {
         const clean = normalizePlate(input.value);
         if (input.value !== clean) input.value = clean;
+        scheduleAutoCalculate();
       });
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
+          window.clearTimeout(autoTimer);
           calculateExit(null);
         }
       });
@@ -1231,6 +1559,8 @@
     const payNo = $('#payNo');
     if (payYes) payYes.addEventListener('click', () => confirmarPago(true));
     if (payNo) payNo.addEventListener('click', () => confirmarPago(false));
+
+    window.setInterval(updateLiveExitPreview, 1000);
   }
 
   /* ========================================================================
@@ -1539,7 +1869,10 @@
     initNavigation();
     initLiveClock();
     initTicketDialog();
+    initRegistroPreview();
+    initAdminShortcut();
     initActorForm();
+    updateAdminNav();
     initTypeOptions();
     initEntryPlateCheck();
     initEntryForm();

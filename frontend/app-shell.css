@@ -962,3 +962,112 @@ a.stay-ticket {
     white-space: pre-wrap;
   }
 }
+
+/* Reloj: segundos y dos puntos parpadeantes */
+.clock-sep {
+  animation: clockBlink 1s step-end infinite;
+}
+
+.clock-ampm {
+  margin-left: 0.14em;
+  font-size: 0.52em;
+  letter-spacing: 0.02em;
+}
+
+.side-status__time .clock-ampm {
+  font-size: 0.44em;
+}
+
+.mobilebar__clock strong .clock-ampm {
+  font-size: 0.62em;
+}
+
+@keyframes clockBlink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock-sep {
+    animation: none;
+  }
+}
+
+[data-clock="s"] {
+  margin-left: 0.12em;
+}
+
+/* Operador de salida arriba del campo de placa */
+.view-frame--salida .checkout-form > .exit-operator:first-child {
+  margin-top: 0;
+  margin-bottom: 12px;
+  padding-top: 0;
+  padding-bottom: 10px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* Filtros de la vista En patio */
+.patio-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 2px 14px;
+}
+
+.patio-filters .searchbox input {
+  width: min(300px, 70vw);
+}
+
+.exit-operator .select-wrap {
+  width: 100%;
+}
+
+.exit-operator .select-wrap select {
+  height: 44px;
+}
+
+/* Código de ingreso destacado en la vista Salida */
+.checkout-code {
+  margin: 2px 0 2px;
+  color: var(--accent-strong);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 2.4vw, 34px);
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  line-height: 1.05;
+  word-break: break-word;
+}
+
+/* Espaciado de textos en la vista Salida */
+.view-frame--salida .field__hint {
+  line-height: 1.5;
+}
+
+.view-frame--salida .co-vehicle__id {
+  gap: 6px;
+}
+
+.view-frame--salida .co-vehicle {
+  margin-bottom: 6px;
+}
+
+#exitSearchHint,
+#exitParkingInfo {
+  margin-top: 10px;
+  line-height: 1.55;
+}
+
+#exitParkingInfo {
+  margin-bottom: 2px;
+}
+
+#exitActorInfo {
+  margin-top: 2px;
+}

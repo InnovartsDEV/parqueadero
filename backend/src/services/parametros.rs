@@ -127,8 +127,7 @@ pub fn listar_parametros(
     conn: &Connection,
     actor_id: &str,
 ) -> Result<Vec<ParametroDto>, AppError> {
-    let actor = cargar_actor(conn, actor_id)?;
-    requerir_admin(&actor)?;
+    let _actor = cargar_actor(conn, actor_id)?;
     let mut stmt = conn.prepare(
         "SELECT t.parqueadero, t.tipo_vehiculo, t.modalidad, t.valor, t.actualizado_en,
                 u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil

@@ -95,7 +95,7 @@
 
       <div class="side-status" aria-label="Estado del turno">
         <p class="side-status__kicker"><span class="pulse-dot" aria-hidden="true"></span><span id="sidebarActor">Sin operador</span></p>
-        <strong class="side-status__time" data-current-time>15:18</strong>
+        <strong class="side-status__time" data-current-time>3:18:00 PM</strong>
         <span class="side-status__date" data-current-date>Miércoles 30 de diciembre</span>
       </div>
     </aside>
@@ -113,7 +113,7 @@
       </a>
       <div class="mobilebar__clock" aria-label="Hora local">
         <span data-current-date-short>Mié 30 dic</span>
-        <strong data-current-time>15:18</strong>
+        <strong data-current-time>3:18:00 PM</strong>
       </div>
     </header>
 
@@ -228,16 +228,40 @@
               </legend>
 
               <div class="field">
-                <span class="label">Operador seleccionado</span>
-                <p class="field__hint" id="entryActor">Sin operador seleccionado. <a href="#/registro">Elegir operador</a></p>
+                <label for="entryActorSelect">Operador seleccionado</label>
+                <div class="select-wrap">
+                  <select id="entryActorSelect" name="entryActorSelect"></select>
+                  <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+                </div>
+                <p class="field__hint" id="entryActorInfo">Sin operador seleccionado.</p>
               </div>
             </fieldset>
 
             <fieldset class="form-block">
               <legend class="form-legend">
-                <svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>
-                Vehículo
+                <svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>
+                Parqueadero y vehículo
               </legend>
+
+              <div class="field">
+                <span class="label" id="entryParkingLabel">Parqueadero</span>
+                <div class="type-grid" id="entryParkingGrid" role="radiogroup" aria-labelledby="entryParkingLabel">
+                  <button type="button" class="type-option is-selected" role="radio" aria-checked="true" tabindex="0" data-parqueadero="A">
+                    <svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>
+                    <span class="type-option__text">
+                      <span class="type-option__name">Parqueadero A</span>
+                      <span class="type-option__rate" data-rate-park="A">Tarifa según vehículo</span>
+                    </span>
+                  </button>
+                  <button type="button" class="type-option" role="radio" aria-checked="false" tabindex="-1" data-parqueadero="B">
+                    <svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>
+                    <span class="type-option__text">
+                      <span class="type-option__name">Parqueadero B</span>
+                      <span class="type-option__rate" data-rate-park="B">Tarifa según vehículo</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
 
               <div class="field">
                 <span class="label" id="entryTypeLabel">Tipo de vehículo</span>
@@ -256,17 +280,6 @@
                       <span class="type-option__rate" data-rate-tipo="MOTO">Tarifa vigente</span>
                     </span>
                   </button>
-                </div>
-              </div>
-
-              <div class="field">
-                <label for="entryParqueadero">Parqueadero</label>
-                <div class="select-wrap">
-                  <select id="entryParqueadero" name="entryParqueadero">
-                    <option value="A">Parqueadero A</option>
-                    <option value="B">Parqueadero B</option>
-                  </select>
-                  <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
                 </div>
               </div>
 
@@ -324,6 +337,17 @@
           </header>
           <p class="patio__hint">Elige un vehículo para calcular y cobrar su salida.</p>
 
+          <div class="patio-filters">
+            <div class="searchbox">
+              <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+              <input type="search" id="patioSearch" placeholder="Buscar por placa o código" aria-label="Buscar por placa o código" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="filter-chips" id="patioSort" role="group" aria-label="Ordenar vehículos">
+              <button type="button" class="filter-chip is-active" data-patio-sort="reciente" aria-pressed="true">Más reciente</button>
+              <button type="button" class="filter-chip" data-patio-sort="antiguo" aria-pressed="false">Más antiguo</button>
+            </div>
+          </div>
+
           <div class="patio__list" id="patioList">
             <p class="field__hint" id="patioEmpty">No hay vehículos en patio.</p>
           </div>
@@ -356,11 +380,23 @@
             <header class="checkout__head">
               <div>
                 <p class="step-label"><span class="step-label__num">03</span> Salida</p>
+                <p class="checkout-code" id="checkoutCode" hidden></p>
                 <h2 id="checkoutTitle">Tiquete de cobro</h2>
               </div>
             </header>
 
             <form id="checkoutForm" class="checkout-form" novalidate>
+              <div class="exit-operator">
+                <div class="field">
+                  <label for="exitActorSelect">Registra la salida</label>
+                  <div class="select-wrap">
+                    <select id="exitActorSelect" name="exitActorSelect"></select>
+                    <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+                  </div>
+                  <p class="field__hint" id="exitActorInfo">Sin operador seleccionado.</p>
+                </div>
+              </div>
+
               <div id="exitSearchBlock">
                 <div class="plate-fields">
                   <div class="field">
@@ -372,11 +408,7 @@
                     <input class="input input--plate" id="exitPlateConfirm" name="exitPlateConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123">
                   </div>
                 </div>
-                <p class="field__hint" id="exitSearchHint">Escribe la placa dos veces o elige un vehículo en «En patio».</p>
-                <button type="button" class="btn btn--outline btn--block" id="calcExit" style="margin-top:12px">
-                  <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
-                  <span>Calcular salida</span>
-                </button>
+                <p class="field__hint" id="exitSearchHint">Escribe la placa dos veces o elige un vehículo en «En patio». La salida se calcula automáticamente.</p>
                 <div class="option-list" id="exitOptions" hidden></div>
               </div>
 
@@ -432,16 +464,6 @@
                     <button type="button" class="payopt" id="payNo">No</button>
                   </div>
                 </fieldset>
-
-                <div class="exit-operator">
-                  <div class="exit-operator__summary">
-                    <div>
-                      <span class="co-label">Registra la salida</span>
-                      <strong id="exitActor">—</strong>
-                    </div>
-                    <a class="btn btn--quiet btn--sm" href="#/registro">Cambiar</a>
-                  </div>
-                </div>
               </div>
 
               <p class="field__hint" id="exitMessage" role="status"></p>

@@ -2,7 +2,7 @@ use crate::error::AppError;
 use chrono::{Local, NaiveDateTime};
 
 pub const FORMATO_BD: &str = "%Y-%m-%d %H:%M:%S";
-const FORMATO_TIQUETE: &str = "%d/%m/%Y %H:%M:%S";
+const FORMATO_TIQUETE: &str = "%d/%m/%Y %I:%M:%S %p";
 
 /// Fuente de hora del sistema. En producción usa la hora local del equipo
 /// (RNF-02); en pruebas se inyecta un reloj fijo.

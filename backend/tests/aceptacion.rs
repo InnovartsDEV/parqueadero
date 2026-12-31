@@ -386,8 +386,10 @@ fn usuarios_validaciones_roles_y_estado() {
     // Permisos: operador no administra usuarios, parámetros ni log.
     let negado = error_de(usuarios::listar_usuarios(&conn, &operador.id));
     assert_eq!(negado.codigo, "NO_AUTORIZADO");
-    let negado = error_de(parametros::listar_parametros(&conn, &operador.id));
-    assert_eq!(negado.codigo, "NO_AUTORIZADO");
+    // El operador puede consultar las tarifas vigentes para mostrarlas al registrar,
+    // pero no modificarlas.
+    let visibles = parametros::listar_parametros(&conn, &operador.id).unwrap();
+    assert_eq!(visibles.len(), 4);
     let negado = error_de(parametros::actualizar_parametro(
         &mut conn,
         &reloj,
@@ -644,7 +646,7 @@ fn registro_ingreso_tiquete_y_alerta_no_bloqueante() {
         "AB123C",
         "Tipo de vehículo: MOTO",
         "Parqueadero: A",
-        "30/12/2026 08:00:00",
+        "30/12/2026 08:00:00 AM",
         "operador@garita.local",
         "1010101010",
     ] {
@@ -806,8 +808,8 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
         "Placa: ABC123",
         "Tipo de vehículo: VEHICULO",
         "Parqueadero: A",
-        "Fecha y hora de ingreso: 30/12/2026 08:00:00",
-        "Fecha y hora de salida: 30/12/2026 09:02:00",
+        "Fecha y hora de ingreso: 30/12/2026 08:00:00 AM",
+        "Fecha y hora de salida: 30/12/2026 09:02:00 AM",
         "Tiempo de permanencia: 1 h 02 min",
         "Horas cobradas: 2",
         "Valor por hora: $ 9.400",
@@ -1398,8 +1400,8 @@ fn identificadores_uuid_y_codigos_unicos() {
         "Código de salida / tiquete: {}",
         salida.codigo
     )));
-    assert!(tiquete_salida.contenido.contains("Fecha y hora de ingreso: 30/12/2026 08:00:00"));
-    assert!(tiquete_salida.contenido.contains("Fecha y hora de salida: 30/12/2026 09:01:00"));
+    assert!(tiquete_salida.contenido.contains("Fecha y hora de ingreso: 30/12/2026 08:00:00 AM"));
+    assert!(tiquete_salida.contenido.contains("Fecha y hora de salida: 30/12/2026 09:01:00 AM"));
 
     // Dos ingresos el mismo día: UUID y códigos distintos.
     reloj.avanzar_min(30);
