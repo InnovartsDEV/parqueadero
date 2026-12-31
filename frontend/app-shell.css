@@ -925,6 +925,148 @@ a.stay-ticket {
   word-break: break-word;
 }
 
+.ticket-text--sheet {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-height: 56dvh;
+  overflow: auto;
+  white-space: normal;
+}
+
+.receipt-sheet {
+  width: 302px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 14px 12px 12px;
+  border: 1px solid #d9d5c8;
+  border-radius: 2px;
+  background: #fff;
+  color: #000;
+  box-shadow: 0 12px 24px -18px rgba(0, 0, 0, 0.45);
+  font-family: "Archivo Narrow", "Arial Narrow", Arial, sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.receipt-sheet .rs-brand {
+  font-family: "Archivo", "Arial Narrow", Arial, sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+.receipt-sheet .rs-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.receipt-sheet .rs-row--split {
+  justify-content: space-between;
+}
+
+.receipt-sheet .rs-row--plate {
+  align-items: baseline;
+}
+
+.receipt-sheet .rs-row--plate strong {
+  font-family: "Archivo", "Arial Narrow", Arial, sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.receipt-sheet .rs-strong {
+  font-weight: 700;
+}
+
+.receipt-sheet .rs-title {
+  margin: 8px 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-align: center;
+}
+
+.receipt-sheet .rs-rule {
+  margin: 5px 0;
+  border-top: 1px solid #000;
+}
+
+.receipt-sheet .rs-rule--double {
+  border-top: 3px double #000;
+}
+
+.receipt-sheet .rs-rates-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.receipt-sheet .rs-schedule {
+  margin-top: 6px;
+  line-height: 1.35;
+}
+
+.receipt-sheet .rs-qr-wrap {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.receipt-sheet .rs-qr {
+  width: 68px;
+  height: 68px;
+  background: #fff;
+}
+
+.receipt-sheet .rs-rule--text {
+  margin: 10px 0 5px;
+  border: 0;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.receipt-sheet .rs-legal {
+  font-size: 9.3px;
+  font-weight: 600;
+  line-height: 1.22;
+}
+
+.receipt-sheet .rs-legal div {
+  margin-bottom: 1.5px;
+}
+
+.receipt-sheet .rs-total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid #000;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.receipt-sheet .rs-footer {
+  margin-top: 10px;
+  font-size: 8.8px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+
 .receipt__actions {
   justify-content: flex-end;
 }
@@ -946,6 +1088,18 @@ a.stay-ticket {
 }
 
 @media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
   body > * {
     display: none !important;
   }
@@ -960,5 +1114,18 @@ a.stay-ticket {
     font-size: 12px;
     line-height: 1.35;
     white-space: pre-wrap;
+  }
+
+  #printArea .receipt-sheet {
+    width: 76mm;
+    max-width: none;
+    margin: 0 auto;
+    padding: 4mm 3mm;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff;
+    color: #000;
+    white-space: normal;
   }
 }
