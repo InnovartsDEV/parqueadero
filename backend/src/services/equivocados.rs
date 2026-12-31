@@ -1,0 +1,163 @@
+use crate::actor::cargar_actor;
+use crate::audit::{registrar_log, AccionLog};
+use crate::error::AppError;
+use crate::ids::nuevo_id;
+use crate::models::MarcarEquivocadoInput;
+use crate::tiempo::{formatear_bd, Reloj};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+
+fn validar_motivo(valor: &str) -> Result<String, AppError> {
+    let motivo = valor.trim();
+    let longitud = motivo.chars().count();
+    if !(3..=200).contains(&longitud) {
+        return Err(AppError::campo(
+            "MOTIVO_INVALIDO",
+            "Indique el motivo del error (entre 3 y 200 caracteres).",
+            "motivo",
+        ));
+    }
+    Ok(motivo.to_string())
+}
+
+/// Marca una entrada como equivocada. No se borra: queda auditada y excluida
+/// de patio, opciones de salida, historial y recaudo.
+pub fn marcar_ingreso_equivocado(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    actor_id: &str,
+    ingreso_id: &str,
+    input: MarcarEquivocadoInput,
+) -> Result<(), AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let actor = cargar_actor(&tx, actor_id)?;
+    let motivo = validar_motivo(&input.motivo)?;
+
+    let fila = tx
+        .query_row(
+            "SELECT i.codigo, i.placa, i.parqueadero,
+                    EXISTS(SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id),
+                    EXISTS(
+                      SELECT 1 FROM salidas s
+                      WHERE s.ingreso_id = i.id
+                        AND NOT EXISTS(
+                          SELECT 1 FROM movimientos_equivocados ms WHERE ms.salida_id = s.id
+                        )
+                    )
+             FROM ingresos i WHERE i.id = ?1",
+            [ingreso_id],
+            |fila| {
+                Ok((
+                    fila.get::<_, String>(0)?,
+                    fila.get::<_, String>(1)?,
+                    fila.get::<_, String>(2)?,
+                    fila.get::<_, i64>(3)? != 0,
+                    fila.get::<_, i64>(4)? != 0,
+                ))
+            },
+        )
+        .optional()?;
+
+    let Some((codigo, placa, parqueadero, ya_equivocado, tiene_salida_activa)) = fila else {
+        return Err(AppError::nuevo(
+            "INGRESO_NO_ENCONTRADO",
+            "El ingreso seleccionado no existe.",
+        ));
+    };
+    if ya_equivocado {
+        return Err(AppError::nuevo(
+            "INGRESO_YA_EQUIVOCADO",
+            "El ingreso ya fue marcado como equivocado.",
+        ));
+    }
+    if tiene_salida_activa {
+        return Err(AppError::nuevo(
+            "INGRESO_CON_SALIDA",
+            "El ingreso ya tiene una salida activa; marca primero la salida como equivocada.",
+        ));
+    }
+
+    let ahora = formatear_bd(reloj.ahora());
+    tx.execute(
+        "INSERT INTO movimientos_equivocados
+           (id, ingreso_id, salida_id, motivo, marcado_por, marcado_en)
+         VALUES (?1, ?2, NULL, ?3, ?4, ?5)",
+        params![nuevo_id(), ingreso_id, motivo, actor.id, ahora],
+    )?;
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora,
+        AccionLog::IngresoMarcadoEquivocado,
+        format!(
+            "Ingreso {codigo} marcado como equivocado: placa {placa}, parqueadero {parqueadero}, motivo: {motivo}."
+        ),
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Marca una salida como equivocada. No se borra: queda auditada y excluida
+/// de historial, reportes y recaudo.
+pub fn marcar_salida_equivocada(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    actor_id: &str,
+    salida_id: &str,
+    input: MarcarEquivocadoInput,
+) -> Result<(), AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let actor = cargar_actor(&tx, actor_id)?;
+    let motivo = validar_motivo(&input.motivo)?;
+
+    let fila = tx
+        .query_row(
+            "SELECT s.codigo, i.codigo, i.placa, i.parqueadero,
+                    EXISTS(SELECT 1 FROM movimientos_equivocados me WHERE me.salida_id = s.id)
+             FROM salidas s
+             JOIN ingresos i ON i.id = s.ingreso_id
+             WHERE s.id = ?1",
+            [salida_id],
+            |fila| {
+                Ok((
+                    fila.get::<_, String>(0)?,
+                    fila.get::<_, String>(1)?,
+                    fila.get::<_, String>(2)?,
+                    fila.get::<_, String>(3)?,
+                    fila.get::<_, i64>(4)? != 0,
+                ))
+            },
+        )
+        .optional()?;
+
+    let Some((codigo, codigo_ingreso, placa, parqueadero, ya_equivocada)) = fila else {
+        return Err(AppError::nuevo(
+            "SALIDA_NO_ENCONTRADA",
+            "La salida seleccionada no existe.",
+        ));
+    };
+    if ya_equivocada {
+        return Err(AppError::nuevo(
+            "SALIDA_YA_EQUIVOCADA",
+            "La salida ya fue marcada como equivocada.",
+        ));
+    }
+
+    let ahora = formatear_bd(reloj.ahora());
+    tx.execute(
+        "INSERT INTO movimientos_equivocados
+           (id, ingreso_id, salida_id, motivo, marcado_por, marcado_en)
+         VALUES (?1, NULL, ?2, ?3, ?4, ?5)",
+        params![nuevo_id(), salida_id, motivo, actor.id, ahora],
+    )?;
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora,
+        AccionLog::SalidaMarcadaEquivocada,
+        format!(
+            "Salida {codigo} marcada como equivocada: placa {placa}, ingreso {codigo_ingreso}, parqueadero {parqueadero}, motivo: {motivo}."
+        ),
+    )?;
+    tx.commit()?;
+    Ok(())
+}

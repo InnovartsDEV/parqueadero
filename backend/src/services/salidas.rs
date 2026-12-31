@@ -319,6 +319,19 @@ pub fn confirmar_pago_y_salida(
     let ingreso = obtener_ingreso(&tx, &ingreso_id)?.ok_or_else(|| {
         AppError::nuevo("INGRESO_NO_ENCONTRADO", "El ingreso seleccionado no existe.")
     })?;
+    let ingreso_equivocado: Option<String> = tx
+        .query_row(
+            "SELECT id FROM movimientos_equivocados WHERE ingreso_id = ?1",
+            [&ingreso_id],
+            |fila| fila.get(0),
+        )
+        .optional()?;
+    if ingreso_equivocado.is_some() {
+        return Err(AppError::nuevo(
+            "INGRESO_EQUIVOCADO",
+            "El ingreso fue marcado como equivocado.",
+        ));
+    }
     let ya_cerrado: Option<String> = tx
         .query_row(
             "SELECT id FROM salidas WHERE ingreso_id = ?1",
@@ -369,17 +382,25 @@ pub fn confirmar_pago_y_salida(
     let resultado = pricing::calcular(segundos, modalidad, valor_tarifa)?;
     let permanencia_texto = formatear_duracion(resultado.segundos_permanencia);
 
-    registrar_log(
-        &tx,
-        &actor,
-        &ahora_bd,
-        AccionLog::ConfirmacionPago,
+    let detalle_pago = if resultado.total == 0 {
+        format!(
+            "Ingreso {} (placa {}): salida sin cobro (permanencia menor a 15 minutos o tarifa $0).",
+            ingreso.codigo, ingreso.placa
+        )
+    } else {
         format!(
             "Ingreso {} (placa {}): pago confirmado por {}.",
             ingreso.codigo,
             ingreso.placa,
             crate::tiempo::formatear_pesos(resultado.total)
-        ),
+        )
+    };
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora_bd,
+        AccionLog::ConfirmacionPago,
+        detalle_pago,
     )?;
 
     let salida_id = nuevo_id();

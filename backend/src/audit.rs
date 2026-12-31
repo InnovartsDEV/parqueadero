@@ -20,6 +20,8 @@ pub enum AccionLog {
     ConsultaLog,
     ReporteGenerado,
     ReporteExportado,
+    IngresoMarcadoEquivocado,
+    SalidaMarcadaEquivocada,
 }
 
 impl AccionLog {
@@ -41,6 +43,8 @@ impl AccionLog {
             Self::ConsultaLog => "CONSULTA_LOG",
             Self::ReporteGenerado => "REPORTE_GENERADO",
             Self::ReporteExportado => "REPORTE_EXPORTADO",
+            Self::IngresoMarcadoEquivocado => "INGRESO_MARCADO_EQUIVOCADO",
+            Self::SalidaMarcadaEquivocada => "SALIDA_MARCADA_EQUIVOCADA",
         }
     }
 }
@@ -72,12 +76,16 @@ pub fn registrar_log(
 
 fn ubicacion_log(accion: &str, detalle: &str) -> String {
     let base = match accion {
-        "INGRESO_REGISTRADO" | "ALERTA_INGRESO_ABIERTO" | "TIQUETE_INGRESO_IMPRESO" => "Entrada",
+        "INGRESO_REGISTRADO"
+        | "ALERTA_INGRESO_ABIERTO"
+        | "TIQUETE_INGRESO_IMPRESO"
+        | "INGRESO_MARCADO_EQUIVOCADO" => "Entrada",
         "SELECCION_INGRESO_A_CERRAR"
         | "CONFIRMACION_PAGO"
         | "PAGO_NO_RECIBIDO"
         | "SALIDA_REGISTRADA"
-        | "TIQUETE_SALIDA_IMPRESO" => "Salida",
+        | "TIQUETE_SALIDA_IMPRESO"
+        | "SALIDA_MARCADA_EQUIVOCADA" => "Salida",
         "USUARIO_CREADO" => "Registro de operador",
         "USUARIO_EDITADO" | "USUARIO_INACTIVADO" | "USUARIO_REACTIVADO" => "Usuarios",
         "PARAMETRO_MODIFICADO" => "Tarifas",

@@ -36,7 +36,9 @@
     PARAMETRO_MODIFICADO: 'Tarifa modificada',
     CONSULTA_LOG: 'Consulta de logs',
     REPORTE_GENERADO: 'Reporte generado',
-    REPORTE_EXPORTADO: 'Reporte exportado'
+    REPORTE_EXPORTADO: 'Reporte exportado',
+    INGRESO_MARCADO_EQUIVOCADO: 'Entrada marcada como equivocada',
+    SALIDA_MARCADA_EQUIVOCADA: 'Salida marcada como equivocada'
   };
 
   const RECEIPT_BUSINESS = {
@@ -92,6 +94,8 @@
     logs: [],
     logsQuery: '',
     ticket: null,
+    receiptMistake: null,
+    mistakeTarget: null,
     booting: true
   };
 
@@ -587,6 +591,16 @@
       }
     });
 
+    const mistakeButton = $('#receiptMistake');
+    if (mistakeButton) {
+      mistakeButton.addEventListener('click', () => {
+        const target = state.receiptMistake;
+        if (!target) return;
+        if (dialog.open) dialog.close();
+        openMistakeDialog(target);
+      });
+    }
+
     $('#receiptMark').addEventListener('click', async () => {
       const ticket = state.ticket;
       if (!ticket || !state.actor) return;
@@ -610,10 +624,11 @@
     });
   }
 
-  function openTicket(tiquete, { title, meta, allowMark = true, tipo = 'INGRESO', datos = null } = {}) {
+  function openTicket(tiquete, { title, meta, allowMark = true, tipo = 'INGRESO', datos = null, mistakeTarget = null } = {}) {
     const dialog = $('#receiptDialog');
     if (!dialog) return;
     state.ticket = { tiquete, meta: meta || '', allowMark: allowMark && tiquete.estado === 'PENDIENTE' };
+    state.receiptMistake = mistakeTarget;
     $('#receiptTitle').textContent = title || 'Tiquete';
     $('#receiptMeta').textContent = `${meta || ''}${tiquete.estado === 'IMPRESO' ? ' · Impreso' : ' · Pendiente de impresión'}`;
     const preview = $('#ticketText');
@@ -630,13 +645,16 @@
     }
     $('#receiptMark').hidden = !state.ticket.allowMark;
     $('#receiptPrint').hidden = !allowMark;
+    const mistakeButton = $('#receiptMistake');
+    if (mistakeButton) mistakeButton.hidden = !state.receiptMistake;
     if (!dialog.open) dialog.showModal();
   }
 
-  function openReadOnlyReceipt(title, meta, text) {
+  function openReadOnlyReceipt(title, meta, text, mistakeTarget = null) {
     const dialog = $('#receiptDialog');
     if (!dialog) return;
     state.ticket = null;
+    state.receiptMistake = mistakeTarget;
     $('#receiptTitle').textContent = title;
     $('#receiptMeta').textContent = meta;
     const preview = $('#ticketText');
@@ -645,7 +663,87 @@
     $('#printArea').textContent = text;
     $('#receiptMark').hidden = true;
     $('#receiptPrint').hidden = true;
+    const mistakeButton = $('#receiptMistake');
+    if (mistakeButton) mistakeButton.hidden = !state.receiptMistake;
     if (!dialog.open) dialog.showModal();
+  }
+
+  function openMistakeDialog(target) {
+    const dialog = $('#mistakeDialog');
+    if (!dialog) return;
+    if (!state.actor) {
+      showToast('Registra un operador en Registro.', 'error');
+      return;
+    }
+    state.mistakeTarget = target;
+    const kindLabel = target.kind === 'INGRESO' ? 'entrada' : 'salida';
+    $('#mistakeText').textContent = `Vas a marcar como equivocada la ${kindLabel} ${target.label || ''}. No se borra: queda auditada y excluida de patio, historial y recaudo.`;
+    const input = $('#mistakeReason');
+    if (input) {
+      input.value = '';
+      input.removeAttribute('aria-invalid');
+    }
+    if (!dialog.open) dialog.showModal();
+    if (input) input.focus();
+  }
+
+  function initMistakeDialog() {
+    const dialog = $('#mistakeDialog');
+    const form = $('#mistakeForm');
+    if (!dialog || !form) return;
+
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('[data-close-mistake]') || event.target === dialog) {
+        if (dialog.open) dialog.close();
+      }
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const target = state.mistakeTarget;
+      if (!target) return;
+      const input = $('#mistakeReason');
+      const motivo = String(input ? input.value : '').trim();
+      if (motivo.length < 3 || motivo.length > 200) {
+        if (input) {
+          input.setAttribute('aria-invalid', 'true');
+          input.focus();
+        }
+        showToast('Indica el motivo del error (entre 3 y 200 caracteres).', 'error');
+        return;
+      }
+      const submit = $('#mistakeSubmit');
+      if (submit) submit.disabled = true;
+      try {
+        if (target.kind === 'INGRESO') {
+          await call('marcar_ingreso_equivocado', {
+            actor_id: state.actor.id,
+            ingreso_id: target.id,
+            input: { motivo }
+          });
+        } else {
+          await call('marcar_salida_equivocada', {
+            actor_id: state.actor.id,
+            salida_id: target.id,
+            input: { motivo }
+          });
+        }
+        dialog.close();
+        state.mistakeTarget = null;
+        if (target.kind === 'INGRESO' && state.preview && state.preview.ingreso.id === target.id) {
+          clearPreview();
+        }
+        showToast(`${target.kind === 'INGRESO' ? 'Entrada' : 'Salida'} marcada como equivocada.`, 'ok');
+        if (target.kind === 'INGRESO' && currentView === 'patio') await loadPatio();
+        if (target.kind === 'SALIDA' && currentView === 'historial') await loadHistory();
+        await refreshCounts();
+        if (currentView === 'logs') await loadLogs();
+      } catch (error) {
+        showToast(errorMessage(error), 'error');
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    });
   }
 
   /* ========================================================================
@@ -1344,7 +1442,12 @@
           meta: `${displayPlate(ingreso.placa)} · Parqueadero ${ingreso.parqueadero} · ${ingreso.codigo}`,
           allowMark: true,
           tipo: 'INGRESO',
-          datos: ingreso
+          datos: ingreso,
+          mistakeTarget: {
+            kind: 'INGRESO',
+            id: ingreso.id,
+            label: `${displayPlate(ingreso.placa)} · ${ingreso.codigo}`
+          }
         });
         $('#entryPlate').value = '';
         $('#entryPlateConfirm').value = '';
@@ -1407,23 +1510,26 @@
     list.innerHTML = visibles.map((vehiculo) => {
       const elapsed = Math.max(0, Math.floor((Date.now() - (parseBd(vehiculo.ingreso_en)?.getTime() || Date.now())) / 1000));
       return `
-        <a class="stay-ticket" href="#/salida" data-patio-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-placa="${escapeHtml(vehiculo.placa)}" aria-label="Cobrar salida de ${escapeHtml(displayPlate(vehiculo.placa))}, ${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))}">
-          <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(vehiculo.tipo_vehiculo)}"></use></svg></span>
-          <span class="stay-ticket__main">
-            <span class="stay-ticket__top">
-              <strong class="plate">${escapeHtml(displayPlate(vehiculo.placa))}</strong>
-              <span class="stay-ticket__type">${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))} · Parqueadero ${escapeHtml(vehiculo.parqueadero)}</span>
+        <div class="patio-item">
+          <a class="stay-ticket" href="#/salida" data-patio-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-placa="${escapeHtml(vehiculo.placa)}" aria-label="Cobrar salida de ${escapeHtml(displayPlate(vehiculo.placa))}, ${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))}">
+            <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(vehiculo.tipo_vehiculo)}"></use></svg></span>
+            <span class="stay-ticket__main">
+              <span class="stay-ticket__top">
+                <strong class="plate">${escapeHtml(displayPlate(vehiculo.placa))}</strong>
+                <span class="stay-ticket__type">${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))} · Parqueadero ${escapeHtml(vehiculo.parqueadero)}</span>
+              </span>
+              <span class="stay-ticket__meta">
+                <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró ${escapeHtml(fmtTime(vehiculo.ingreso_en))}</span>
+                <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed" data-since="${escapeHtml(vehiculo.ingreso_en)}">${escapeHtml(fmtDuration(elapsed))}</strong></span>
+              </span>
             </span>
-            <span class="stay-ticket__meta">
-              <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró ${escapeHtml(fmtTime(vehiculo.ingreso_en))}</span>
-              <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed" data-since="${escapeHtml(vehiculo.ingreso_en)}">${escapeHtml(fmtDuration(elapsed))}</strong></span>
+            <span class="stay-ticket__action">
+              <span class="stay-ticket__rate">${escapeHtml(vehiculo.codigo_ingreso)}</span>
+              <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
             </span>
-          </span>
-          <span class="stay-ticket__action">
-            <span class="stay-ticket__rate">${escapeHtml(vehiculo.codigo_ingreso)}</span>
-            <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
-          </span>
-        </a>`;
+          </a>
+          <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(displayPlate(vehiculo.placa))} · ${escapeHtml(vehiculo.codigo_ingreso)}">Marcar como equivocada</button>
+        </div>`;
     }).join('');
   }
 
@@ -1451,6 +1557,16 @@
     const list = $('#patioList');
     if (list) {
       list.addEventListener('click', (event) => {
+        const mistakeButton = event.target.closest('[data-mistake-ingreso]');
+        if (mistakeButton) {
+          event.preventDefault();
+          openMistakeDialog({
+            kind: 'INGRESO',
+            id: mistakeButton.dataset.mistakeIngreso,
+            label: mistakeButton.dataset.mistakeLabel || ''
+          });
+          return;
+        }
         const ticket = event.target.closest('[data-patio-ingreso]');
         if (!ticket) return;
         state.pendingExit = {
@@ -1559,7 +1675,9 @@
       $('#exitBillable').textContent = `${calculo.horas_cobradas} h`;
     }
     $('#exitTotal').textContent = fmtPesos(calculo.total);
-    $('#paymentBlock').hidden = false;
+    $('#paymentBlock').hidden = !calculo.cobra;
+    const noChargeBlock = $('#noChargeBlock');
+    if (noChargeBlock) noChargeBlock.hidden = calculo.cobra;
     setPayBusy(false);
     updateLiveExitPreview();
   }
@@ -1572,15 +1690,16 @@
 
     const now = new Date();
     const seconds = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 1000));
-    const cobra = seconds >= 120;
+    const cobra = seconds >= 900;
     let horas = 0;
     let total = 0;
-    let facturable = 'No cobra (menos de 2 min)';
+    let facturable = 'No cobra (menos de 15 min)';
 
     if (cobra) {
       if (preview.modalidad === 'TARIFA_UNICA') {
-        total = preview.valor_tarifa;
-        facturable = 'Tarifa única';
+        const larga = seconds > 12 * 3600;
+        total = larga ? preview.valor_tarifa * 2 : preview.valor_tarifa;
+        facturable = larga ? 'Tarifa única (+12 h)' : 'Tarifa única';
       } else {
         horas = Math.ceil(seconds / 3600);
         total = horas * preview.valor_tarifa;
@@ -1600,6 +1719,9 @@
     $('#exitRateSub').textContent = `${tipoLabel(preview.ingreso.tipo_vehiculo)} · ${modalidadLabel(preview.modalidad)}`;
     $('#exitBillable').textContent = facturable;
     $('#exitTotal').textContent = fmtPesos(total);
+    $('#paymentBlock').hidden = !cobra;
+    const noChargeBlock = $('#noChargeBlock');
+    if (noChargeBlock) noChargeBlock.hidden = cobra;
   }
 
   function clearPreview() {
@@ -1668,7 +1790,7 @@
     if (!state.actor || !state.preview) return;
     const ingresoId = state.preview.ingreso.id;
     setPayBusy(true);
-    setExitMessage('Confirmando pago…');
+    setExitMessage(state.preview.cobra ? 'Confirmando pago…' : 'Registrando salida sin cobro…');
     try {
       const response = await call('confirmar_pago_y_salida', {
         actor_id: state.actor.id,
@@ -1693,7 +1815,12 @@
           meta: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`,
           allowMark: true,
           tipo: 'SALIDA',
-          datos: response.salida
+          datos: response.salida,
+          mistakeTarget: {
+            kind: 'SALIDA',
+            id: response.salida.id,
+            label: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`
+          }
         });
       }
       await refreshCounts();
@@ -1749,6 +1876,8 @@
     const payNo = $('#payNo');
     if (payYes) payYes.addEventListener('click', () => confirmarPago(true));
     if (payNo) payNo.addEventListener('click', () => confirmarPago(false));
+    const freeExit = $('#confirmFreeExit');
+    if (freeExit) freeExit.addEventListener('click', () => confirmarPago(true));
 
     window.setInterval(updateLiveExitPreview, 1000);
   }
@@ -2004,7 +2133,12 @@
       openReadOnlyReceipt(
         'Comprobante de salida',
         `${displayPlate(salida.placa)} · ${salida.codigo_salida}`,
-        buildReceiptText(salida)
+        buildReceiptText(salida),
+        {
+          kind: 'SALIDA',
+          id: salida.salida_id,
+          label: `${displayPlate(salida.placa)} · ${salida.codigo_salida}`
+        }
       );
     }
 
@@ -2247,6 +2381,7 @@
     initTicketDialog();
     initRegistroPreview();
     initAdminShortcut();
+    initMistakeDialog();
     initActorForm();
     updateAdminNav();
     initTypeOptions();

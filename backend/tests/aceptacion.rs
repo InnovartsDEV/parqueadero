@@ -2,7 +2,9 @@
 use garita_backend::db;
 use garita_backend::ids::ADMIN_ID_INICIAL;
 use garita_backend::models::*;
-use garita_backend::services::{auditoria, catalogo, ingresos, parametros, reportes, salidas, tiquetes, usuarios};
+use garita_backend::services::{
+    auditoria, catalogo, equivocados, ingresos, parametros, reportes, salidas, tiquetes, usuarios,
+};
 use garita_backend::{AppError, Reloj};
 use rusqlite::{params, Connection};
 use std::collections::HashSet;
@@ -1664,4 +1666,88 @@ fn vista_logs_lista_todos_con_fecha_accion_quien_y_donde() {
     assert_eq!(ingreso.usuario_cedula, "1010101010");
     assert_eq!(ingreso.ubicacion, "Entrada · Parqueadero A");
     assert!(ingreso.detalle.contains("placa LOG999"));
+}
+
+#[test]
+fn marcar_entradas_y_salidas_equivocadas() {
+    let (mut conn, reloj) = entorno();
+    let operador = crear_operador(&mut conn, &reloj);
+
+    // Entrada equivocada: desaparece de patio/opciones y queda en logs.
+    reloj.fijar("2026-12-30 08:00:00");
+    let entrada = registrar(&mut conn, &reloj, &operador, "ERR123", "VEHICULO", "A");
+    equivocados::marcar_ingreso_equivocado(
+        &mut conn,
+        &reloj,
+        &operador,
+        &entrada.ingreso.id,
+        MarcarEquivocadoInput {
+            motivo: "Placa equivocada".into(),
+        },
+    )
+    .unwrap();
+    let abiertos = error_de(salidas::calcular_salida(
+        &mut conn,
+        &reloj,
+        &operador,
+        CalcularSalidaInput {
+            placa: "ERR123".into(),
+            confirmar_placa: "ERR123".into(),
+            ingreso_id: None,
+        },
+    ));
+    assert_eq!(abiertos.codigo, "SIN_INGRESO_ABIERTO");
+    let reporte = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, FiltroReporteInput::default()).unwrap();
+    assert_eq!(reporte.total_vehiculos, 0);
+
+    // Salida equivocada: desaparece de historial/recaudo y queda en logs.
+    reloj.fijar("2026-12-30 10:00:00");
+    let segundo = registrar(&mut conn, &reloj, &operador, "ERR456", "MOTO", "B");
+    reloj.avanzar_min(60);
+    let salida_resp = confirmar(&mut conn, &reloj, &operador, &segundo.ingreso.id, true);
+    let salida = salida_resp.salida.unwrap();
+    let con_salida = error_de(equivocados::marcar_ingreso_equivocado(
+        &mut conn,
+        &reloj,
+        &operador,
+        &segundo.ingreso.id,
+        MarcarEquivocadoInput {
+            motivo: "Error de digitación".into(),
+        },
+    ));
+    assert_eq!(con_salida.codigo, "INGRESO_CON_SALIDA");
+
+    equivocados::marcar_salida_equivocada(
+        &mut conn,
+        &reloj,
+        &operador,
+        &salida.id,
+        MarcarEquivocadoInput {
+            motivo: "Cobro equivocado".into(),
+        },
+    )
+    .unwrap();
+    let recaudo = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, FiltroReporteInput::default()).unwrap();
+    assert_eq!((recaudo.cantidad_salidas, recaudo.total_recaudado), (0, 0));
+    let reporte = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, FiltroReporteInput::default()).unwrap();
+    assert_eq!(reporte.total_vehiculos, 0);
+
+    let logs = auditoria::listar_logs(&mut conn, &reloj, &operador).unwrap();
+    assert!(logs.iter().any(|l| l.accion == "INGRESO_MARCADO_EQUIVOCADO"
+        && l.ubicacion == "Entrada · Parqueadero A"
+        && l.detalle.contains("Placa equivocada")));
+    assert!(logs.iter().any(|l| l.accion == "SALIDA_MARCADA_EQUIVOCADA"
+        && l.ubicacion == "Salida · Parqueadero B"
+        && l.detalle.contains("Cobro equivocado")));
+
+    let repetido = error_de(equivocados::marcar_salida_equivocada(
+        &mut conn,
+        &reloj,
+        &operador,
+        &salida.id,
+        MarcarEquivocadoInput {
+            motivo: "Otra vez".into(),
+        },
+    ));
+    assert_eq!(repetido.codigo, "SALIDA_YA_EQUIVOCADA");
 }

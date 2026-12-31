@@ -414,6 +414,31 @@ body {
 }
 
 /* ==========================================================================
+   Movimientos equivocados y salida sin cobro
+   ========================================================================== */
+
+.patio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.patio-mistake {
+  align-self: flex-end;
+}
+
+.nocharge-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.nocharge-block[hidden] {
+  display: none;
+}
+
+/* ==========================================================================
    Logs — vista 06
    ========================================================================== */
 

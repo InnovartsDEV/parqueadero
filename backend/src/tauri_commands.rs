@@ -9,12 +9,14 @@ use crate::error::AppError;
 use crate::models::{
     ActorOpcion, ActualizarParametroInput, ActualizarUsuarioInput, ArchivoExportadoDto,
     CambiarEstadoUsuarioInput, CalcularSalidaInput, CatalogoDto, ConfirmarPagoInput,
-    CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto, OpcionCatalogoDto,
-    ParametroDto, RegistrarIngresoInput, RegistrarOperadorInput, ReporteRecaudoDto,
-    ReporteVehiculosDto, SalidaConfirmacionRespuesta, SalidaPreviewRespuesta, TiqueteDto,
-    UsuarioDto,
+    CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto, MarcarEquivocadoInput,
+    OpcionCatalogoDto, ParametroDto, RegistrarIngresoInput, RegistrarOperadorInput,
+    ReporteRecaudoDto, ReporteVehiculosDto, SalidaConfirmacionRespuesta, SalidaPreviewRespuesta,
+    TiqueteDto, UsuarioDto,
 };
-use crate::services::{auditoria, catalogo, ingresos, parametros, reportes, salidas, tiquetes, usuarios};
+use crate::services::{
+    auditoria, catalogo, equivocados, ingresos, parametros, reportes, salidas, tiquetes, usuarios,
+};
 use crate::tiempo::{Reloj, RelojSistema};
 use rusqlite::Connection;
 use std::path::Path;
@@ -183,6 +185,40 @@ pub fn marcar_tiquete_impreso(
 ) -> Result<TiqueteDto, AppError> {
     let mut conn = conexion(&state)?;
     tiquetes::marcar_tiquete_impreso(&mut conn, state.reloj.as_ref(), &actor_id, &tiquete_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn marcar_ingreso_equivocado(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    ingreso_id: String,
+    input: MarcarEquivocadoInput,
+) -> Result<(), AppError> {
+    let mut conn = conexion(&state)?;
+    equivocados::marcar_ingreso_equivocado(
+        &mut conn,
+        state.reloj.as_ref(),
+        &actor_id,
+        &ingreso_id,
+        input,
+    )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn marcar_salida_equivocada(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    salida_id: String,
+    input: MarcarEquivocadoInput,
+) -> Result<(), AppError> {
+    let mut conn = conexion(&state)?;
+    equivocados::marcar_salida_equivocada(
+        &mut conn,
+        state.reloj.as_ref(),
+        &actor_id,
+        &salida_id,
+        input,
+    )
 }
 
 // ============================================================================

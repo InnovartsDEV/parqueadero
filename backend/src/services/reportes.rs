@@ -131,6 +131,12 @@ fn construir_reporte_recaudo(
            AND (?2 IS NULL OR s.salida_en <= ?2)
            AND (?3 IS NULL OR i.parqueadero = ?3)
            AND (?4 IS NULL OR i.tipo_vehiculo = ?4)
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.salida_id = s.id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+           )
          ORDER BY s.salida_en, s.id",
     )?;
     let filas = stmt.query_map(
@@ -231,6 +237,12 @@ fn construir_reporte_vehiculos(
            AND (?2 IS NULL OR i.ingreso_en <= ?2)
            AND (?3 IS NULL OR i.parqueadero = ?3)
            AND (?4 IS NULL OR i.tipo_vehiculo = ?4)
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.salida_id = s.id
+           )
          ORDER BY i.ingreso_en, i.id",
     )?;
     let filas = stmt.query_map(

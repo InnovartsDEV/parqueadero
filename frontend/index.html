@@ -469,6 +469,14 @@
                     <button type="button" class="payopt" id="payNo">No</button>
                   </div>
                 </fieldset>
+
+                <div class="pay-block nocharge-block" id="noChargeBlock" hidden>
+                  <p class="field__hint">Permanencia menor a 15 minutos: no se cobra.</p>
+                  <button type="button" class="btn btn--primary btn--block" id="confirmFreeExit">
+                    <svg class="ico" aria-hidden="true"><use href="#i-sign-out"></use></svg>
+                    <span>Registrar salida sin cobro</span>
+                  </button>
+                </div>
               </div>
 
               <p class="field__hint" id="exitMessage" role="status"></p>
@@ -778,6 +786,10 @@
       </div>
 
       <div class="modal__actions receipt__actions">
+        <button type="button" class="btn btn--outline" id="receiptMistake" hidden>
+          <svg class="ico" aria-hidden="true"><use href="#i-x"></use></svg>
+          Marcar como equivocada
+        </button>
         <button type="button" class="btn btn--outline" id="receiptPrint">
           <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
           Imprimir
@@ -787,6 +799,42 @@
         </button>
         <button type="button" class="btn btn--quiet" data-close-receipt>Cerrar</button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="mistakeDialog" aria-labelledby="mistakeTitle">
+    <div class="modal__card" role="document">
+      <div class="modal__head">
+        <div>
+          <p class="modal__eyebrow">Corrección</p>
+          <h2 id="mistakeTitle">Marcar como equivocado</h2>
+        </div>
+        <button type="button" class="iconbtn" data-close-mistake aria-label="Cerrar">
+          <svg class="ico" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+
+      <p class="modal__lede" id="mistakeText"></p>
+
+      <form id="mistakeForm" novalidate>
+        <div class="field">
+          <label for="mistakeReason">Motivo</label>
+          <input class="input" id="mistakeReason" name="motivo" type="text" maxlength="200" list="mistakeReasons" placeholder="Ej. Placa equivocada" autocomplete="off" required>
+          <datalist id="mistakeReasons">
+            <option value="Placa equivocada"></option>
+            <option value="Tipo de vehículo equivocado"></option>
+            <option value="Parqueadero equivocado"></option>
+            <option value="Cobro equivocado"></option>
+            <option value="Otro error"></option>
+          </datalist>
+          <p class="field__hint">No se borra el movimiento: queda marcado como equivocado, excluido de patio, historial y recaudo, y registrado en Logs.</p>
+        </div>
+
+        <div class="modal__actions">
+          <button type="button" class="btn btn--quiet" data-close-mistake>Cancelar</button>
+          <button type="submit" class="btn btn--primary" id="mistakeSubmit">Marcar como equivocado</button>
+        </div>
+      </form>
     </div>
   </dialog>
 

@@ -94,6 +94,9 @@ pub(crate) fn cargar_abiertos_por_placa(
         "{SELECT_INGRESO}
          LEFT JOIN salidas s ON s.ingreso_id = i.id
          WHERE i.placa = ?1 AND s.id IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+           )
          ORDER BY i.ingreso_en, i.id"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -139,7 +142,10 @@ pub fn registrar_ingreso(
     let abiertos: i64 = tx.query_row(
         "SELECT COUNT(*)
          FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
-         WHERE i.placa = ?1 AND s.id IS NULL",
+         WHERE i.placa = ?1 AND s.id IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+           )",
         [&placa],
         |fila| fila.get(0),
     )?;

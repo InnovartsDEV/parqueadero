@@ -203,6 +203,11 @@ pub struct CambiarEstadoUsuarioInput {
     pub estado: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct MarcarEquivocadoInput {
+    pub motivo: String,
+}
+
 // ============================================================================
 // Parámetros (tarifas)
 // ============================================================================
