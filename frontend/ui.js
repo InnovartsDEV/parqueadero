@@ -1900,6 +1900,15 @@
     return '';
   }
 
+  function normalizeImportPlate(value) {
+    return String(value == null ? '' : value)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 8);
+  }
+
   function normalizeImportPark(value) {
     const text = String(value == null ? '' : value)
       .trim()
@@ -1931,7 +1940,7 @@
       const row = rows[index] || [];
       if (!row.some((cell) => cell !== '' && cell != null)) continue;
       const rowNumber = index + 1;
-      const placa = normalizePlate(row[colPlaca]);
+      const placa = normalizeImportPlate(row[colPlaca]);
       const placaRef = placa || '(vacía)';
       const prefix = `Fila ${rowNumber} - Placa ${placaRef}`;
 
@@ -2072,7 +2081,7 @@
       const placasRegistradas = new Set(
         (vehiclesReport.vehiculos || [])
           .filter((item) => item.estado === 'EN_PATIO' || !item.salida_en)
-          .map((item) => normalizePlate(item.placa))
+          .map((item) => normalizeImportPlate(item.placa))
           .filter(Boolean)
       );
       const { entries, errors } = parseEntryImportRows(rows, placasRegistradas);
@@ -2858,8 +2867,8 @@
       }
       return `<span class="invoice-cell invoice-cell--yes">
         <strong>Sí</strong>
-        <small>ID: ${escapeHtml(salida.factura_identificacion || '—')}</small>
-        <small>${escapeHtml(salida.factura_correo || '—')}</small>
+        <span class="invoice-cell__line"><em>ID</em><span>${escapeHtml(salida.factura_identificacion || '—')}</span></span>
+        <span class="invoice-cell__line"><em>Correo</em><span>${escapeHtml(salida.factura_correo || '—')}</span></span>
       </span>`;
     }
 
@@ -3131,6 +3140,11 @@
           showToast('Selecciona un operador en Registro.', 'error');
           return;
         }
+        const XLSX = window.XLSX;
+        if (!XLSX) {
+          showToast('No se pudo cargar el generador de Excel.', 'error');
+          return;
+        }
         exportButton.disabled = true;
         const fecha = historyDateISO();
         try {
@@ -3138,8 +3152,31 @@
             actor_id: state.actor.id,
             filtros: { desde: fecha, hasta: fecha }
           });
-          const saved = await saveFile(archivo.nombre_archivo, archivo.contenido, archivo.mime);
-          if (saved) showToast(`CSV exportado (${archivo.total_registros} registros).`, 'ok');
+          const workbook = XLSX.read(archivo.contenido, { type: 'string', raw: true });
+          const sheetName = workbook.SheetNames[0];
+          const sheet = workbook.Sheets[sheetName];
+          if (sheet) {
+            const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1');
+            const widths = [];
+            for (let col = range.s.c; col <= range.e.c; col += 1) {
+              let maxLength = 10;
+              for (let row = range.s.r; row <= range.e.r; row += 1) {
+                const cell = sheet[XLSX.utils.encode_cell({ r: row, c: col })];
+                if (cell && cell.v != null) maxLength = Math.max(maxLength, String(cell.v).length);
+              }
+              widths.push({ wch: Math.min(maxLength + 2, 42) });
+            }
+            sheet['!cols'] = widths;
+          }
+          const bytes = new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }));
+          const nombre = String(archivo.nombre_archivo || `reporte_recaudo_${fecha}.csv`)
+            .replace(/\.csv$/i, '.xlsx');
+          const saved = await saveBinaryFile(
+            nombre,
+            bytes,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          );
+          if (saved) showToast(`Excel exportado (${archivo.total_registros} registros).`, 'ok');
         } catch (error) {
           showToast(errorMessage(error), 'error');
         } finally {

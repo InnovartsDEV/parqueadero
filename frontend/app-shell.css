@@ -1667,3 +1667,49 @@ a.stay-ticket {
 .history-panel .history-table {
   min-width: 1180px;
 }
+
+/* Claridad de los datos de facturación en la tabla del historial */
+.history-panel .history-table {
+  min-width: 1500px;
+}
+
+.history-table td:nth-child(5) {
+  min-width: 260px;
+}
+
+.invoice-cell {
+  gap: 3px;
+  min-width: 210px;
+}
+
+.invoice-cell strong {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.invoice-cell__line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted-strong);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.invoice-cell__line em {
+  flex: none;
+  min-width: 42px;
+  color: var(--muted);
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.invoice-cell__line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
