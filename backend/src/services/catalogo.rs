@@ -1,7 +1,19 @@
 use crate::actor::cargar_actor;
 use crate::error::AppError;
 use crate::models::{CatalogoDto, OpcionCatalogoDto};
+use crate::validation::TIPOS_DOCUMENTO;
 use rusqlite::Connection;
+
+/// Tipos de documento disponibles para el registro directo del operador.
+pub fn listar_tipos_documento() -> Vec<OpcionCatalogoDto> {
+    TIPOS_DOCUMENTO
+        .iter()
+        .map(|(valor, etiqueta)| OpcionCatalogoDto {
+            valor: (*valor).to_string(),
+            etiqueta: (*etiqueta).to_string(),
+        })
+        .collect()
+}
 
 /// Opciones para los desplegables del frontend. Exige un actor activo.
 pub fn obtener_catalogo(conn: &Connection, actor_id: &str) -> Result<CatalogoDto, AppError> {
@@ -32,6 +44,7 @@ pub fn obtener_catalogo(conn: &Connection, actor_id: &str) -> Result<CatalogoDto
             opcion("VEHICULO", "Vehículo"),
             opcion("MOTO", "Moto"),
         ],
+        tipos_documento: listar_tipos_documento(),
         perfiles: vec![
             opcion("ADMINISTRADOR", "Administrador"),
             opcion("OPERADOR", "Operador"),

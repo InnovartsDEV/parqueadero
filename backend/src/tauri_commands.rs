@@ -9,9 +9,10 @@ use crate::error::AppError;
 use crate::models::{
     ActorOpcion, ActualizarParametroInput, ActualizarUsuarioInput, ArchivoExportadoDto,
     CambiarEstadoUsuarioInput, CalcularSalidaInput, CatalogoDto, ConfirmarPagoInput,
-    CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto, ParametroDto,
-    RegistrarIngresoInput, ReporteRecaudoDto, ReporteVehiculosDto, SalidaConfirmacionRespuesta,
-    SalidaPreviewRespuesta, TiqueteDto, UsuarioDto,
+    CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto, OpcionCatalogoDto,
+    ParametroDto, RegistrarIngresoInput, RegistrarOperadorInput, ReporteRecaudoDto,
+    ReporteVehiculosDto, SalidaConfirmacionRespuesta, SalidaPreviewRespuesta, TiqueteDto,
+    UsuarioDto,
 };
 use crate::services::{auditoria, catalogo, ingresos, parametros, reportes, salidas, tiquetes, usuarios};
 use crate::tiempo::{Reloj, RelojSistema};
@@ -59,6 +60,11 @@ pub fn listar_actores_disponibles(state: State<'_, BackendState>) -> Result<Vec<
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn listar_tipos_documento() -> Vec<OpcionCatalogoDto> {
+    catalogo::listar_tipos_documento()
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn obtener_catalogo(state: State<'_, BackendState>, actor_id: String) -> Result<CatalogoDto, AppError> {
     let conn = conexion(&state)?;
     catalogo::obtener_catalogo(&conn, &actor_id)
@@ -67,6 +73,15 @@ pub fn obtener_catalogo(state: State<'_, BackendState>, actor_id: String) -> Res
 // ============================================================================
 // Usuarios (RF-08)
 // ============================================================================
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn registrar_operador(
+    state: State<'_, BackendState>,
+    input: RegistrarOperadorInput,
+) -> Result<UsuarioDto, AppError> {
+    let mut conn = conexion(&state)?;
+    usuarios::registrar_operador(&mut conn, state.reloj.as_ref(), input)
+}
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn listar_usuarios(state: State<'_, BackendState>, actor_id: String) -> Result<Vec<UsuarioDto>, AppError> {

@@ -19,8 +19,21 @@
     tarifas: 'Tarifas · Garita'
   };
 
+  const TIPOS_DOCUMENTO_FALLBACK = [
+    { valor: 'CC', etiqueta: 'Cédula de ciudadanía' },
+    { valor: 'CE', etiqueta: 'Cédula de extranjería' },
+    { valor: 'TI', etiqueta: 'Tarjeta de identidad' },
+    { valor: 'PAS', etiqueta: 'Pasaporte' },
+    { valor: 'PEP', etiqueta: 'Permiso Especial de Permanencia' },
+    { valor: 'PPT', etiqueta: 'Permiso por Protección Temporal' },
+    { valor: 'DNI', etiqueta: 'Documento Nacional de Identidad' },
+    { valor: 'NIT', etiqueta: 'Número de Identificación Tributaria' },
+    { valor: 'OTRO', etiqueta: 'Otro documento' }
+  ];
+
   const state = {
     actores: [],
+    tiposDocumento: [],
     actor: null,
     catalogo: null,
     parametros: [],
@@ -63,7 +76,8 @@
   }
 
   function fmtDoc(value) {
-    return String(value || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const text = String(value || '');
+    return /^\d+$/.test(text) ? text.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : text;
   }
 
   function pad2(value) {
@@ -126,6 +140,22 @@
 
   function perfilLabel(perfil) {
     return perfil === 'ADMINISTRADOR' ? 'Administrador' : 'Operador';
+  }
+
+  function tipoDocumentoLabel(code) {
+    const found = state.tiposDocumento.find((item) => item.valor === code)
+      || TIPOS_DOCUMENTO_FALLBACK.find((item) => item.valor === code);
+    return found ? found.etiqueta : (code || 'Documento');
+  }
+
+  function actorName(actor) {
+    if (!actor) return 'Sin operador';
+    return actor.nombre_completo || actor.email || 'Operador';
+  }
+
+  function actorDocLabel(actor) {
+    if (!actor) return '—';
+    return `${tipoDocumentoLabel(actor.tipo_documento)} ${fmtDoc(actor.cedula)}`;
   }
 
   function errorMessage(error) {
@@ -393,15 +423,11 @@
      ======================================================================== */
 
   function updateActorInfo() {
-    const select = $('#actorSelect');
-    const info = $('#actorInfoText');
-    if (!select || !info) return;
-    const actor = state.actores.find((item) => item.id === select.value);
-    if (!actor) {
-      info.textContent = 'Sin usuarios activos disponibles.';
-      return;
-    }
-    info.textContent = `${perfilLabel(actor.perfil)} · Correo ${actor.email} · Cédula ${fmtDoc(actor.cedula)}`;
+    const hint = $('#actorHint');
+    if (!hint) return;
+    hint.textContent = state.actor
+      ? `Operador activo en la sesión: ${actorName(state.actor)}.`
+      : 'El operador queda activo en esta sesión y asociado a las entradas y salidas que registres.';
   }
 
   function applyActorToUI() {
@@ -416,18 +442,22 @@
       if (cardName) cardName.textContent = 'Sin operador';
       if (cardDoc) cardDoc.textContent = '—';
       if (sidebarActor) sidebarActor.textContent = 'Sin operador';
-      if (entryActor) entryActor.innerHTML = 'Sin operador seleccionado. <a href="#/registro">Elegir operador</a>';
+      if (entryActor) entryActor.innerHTML = 'Sin operador registrado. <a href="#/registro">Registrar operador</a>';
       if (exitActor) exitActor.textContent = 'Sin operador';
+      updateActorInfo();
       return;
     }
 
-    if (cardName) cardName.textContent = actor.email;
-    if (cardDoc) cardDoc.textContent = `${perfilLabel(actor.perfil)} · Cédula ${fmtDoc(actor.cedula)}`;
-    if (sidebarActor) sidebarActor.textContent = actor.email;
+    const nombre = actorName(actor);
+    const documento = actorDocLabel(actor);
+    if (cardName) cardName.textContent = nombre;
+    if (cardDoc) cardDoc.textContent = documento;
+    if (sidebarActor) sidebarActor.textContent = nombre;
     if (entryActor) {
-      entryActor.innerHTML = `<strong>${escapeHtml(actor.email)}</strong> · ${escapeHtml(perfilLabel(actor.perfil))} · Cédula ${escapeHtml(fmtDoc(actor.cedula))}. <a href="#/registro">Cambiar</a>`;
+      entryActor.innerHTML = `<strong>${escapeHtml(nombre)}</strong> · ${escapeHtml(perfilLabel(actor.perfil))} · ${escapeHtml(documento)}. <a href="#/registro">Cambiar</a>`;
     }
-    if (exitActor) exitActor.textContent = `${actor.email} · Cédula ${fmtDoc(actor.cedula)}`;
+    if (exitActor) exitActor.textContent = `${nombre} · ${documento}`;
+    updateActorInfo();
   }
 
   async function setActor(actor) {
@@ -467,29 +497,32 @@
     if (currentView === 'tarifas' && !state.booting) loadRates();
   }
 
-  function renderActorSelect() {
-    const select = $('#actorSelect');
-    if (!select) return;
-    if (!state.actores.length) {
-      select.innerHTML = '<option value="">Sin usuarios activos</option>';
-      updateActorInfo();
-      return;
+  async function loadTiposDocumento() {
+    const select = $('#operatorDocType');
+    let opciones = TIPOS_DOCUMENTO_FALLBACK;
+    if (hasBackend) {
+      try {
+        const data = await call('listar_tipos_documento');
+        if (Array.isArray(data) && data.length) opciones = data;
+      } catch (error) {
+        /* usa la lista local si el comando no responde */
+      }
     }
-    select.innerHTML = state.actores.map((actor) => (
-      `<option value="${escapeHtml(actor.id)}">${escapeHtml(actor.email)} · ${escapeHtml(perfilLabel(actor.perfil))}</option>`
-    )).join('');
-    if (state.actor) select.value = state.actor.id;
-    updateActorInfo();
+    state.tiposDocumento = opciones;
+    if (select) {
+      select.innerHTML = opciones.map((item) => (
+        `<option value="${escapeHtml(item.valor)}">${escapeHtml(item.etiqueta)}</option>`
+      )).join('');
+    }
   }
 
   async function loadActores() {
+    await loadTiposDocumento();
+
     if (!hasBackend) {
-      const select = $('#actorSelect');
-      if (select) select.innerHTML = '<option value="">Backend no disponible</option>';
-      const info = $('#actorInfoText');
-      if (info) info.textContent = 'Abre Garita como aplicación de escritorio (Tauri) para conectarse a la base SQLite.';
       const hint = $('#actorHint');
-      if (hint) hint.textContent = 'Modo navegador: la interfaz está disponible, pero las operaciones requieren el ejecutable de escritorio.';
+      if (hint) hint.textContent = 'Modo navegador: la interfaz está disponible, pero el registro requiere el ejecutable de escritorio.';
+      applyActorToUI();
       return;
     }
 
@@ -503,37 +536,100 @@
     let storedId = null;
     try { storedId = window.localStorage.getItem(ACTOR_KEY); } catch (error) { storedId = null; }
 
-    let actor = state.actores.find((item) => item.id === storedId);
-    if (!actor) actor = state.actores.find((item) => item.perfil === 'ADMINISTRADOR');
-    if (!actor) actor = state.actores[0] || null;
-
-    renderActorSelect();
-    await setActor(actor);
-    renderActorSelect();
+    // La sesión conserva únicamente el operador registrado/activo; ya no se elige de una lista.
+    const actor = storedId ? state.actores.find((item) => item.id === storedId) : null;
+    if (!actor && storedId) {
+      try { window.localStorage.removeItem(ACTOR_KEY); } catch (error) { /* sin almacenamiento */ }
+    }
+    await setActor(actor || null);
   }
 
   function initActorForm() {
     const form = $('#registroForm');
-    const select = $('#actorSelect');
-    if (select) {
-      select.addEventListener('change', updateActorInfo);
+    const tipoSelect = $('#operatorDocType');
+    const numberInput = $('#operatorDocNumber');
+    const nameInput = $('#operatorFullName');
+    if (!form) return;
+
+    function invalidate(input, invalid) {
+      if (input) input.setAttribute('aria-invalid', invalid ? 'true' : 'false');
     }
-    if (form) {
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        if (!hasBackend) {
-          showToast('El backend solo está disponible en la aplicación de escritorio.', 'error');
-          return;
+
+    [tipoSelect, numberInput, nameInput].forEach((input) => {
+      if (!input) return;
+      input.addEventListener('input', () => invalidate(input, false));
+      input.addEventListener('change', () => invalidate(input, false));
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!hasBackend) {
+        showToast('El backend solo está disponible en la aplicación de escritorio.', 'error');
+        return;
+      }
+      const tipo = tipoSelect ? tipoSelect.value : '';
+      const numero = String(numberInput ? numberInput.value : '').trim().replace(/\s+/g, '').toUpperCase();
+      const nombre = String(nameInput ? nameInput.value : '').trim().replace(/\s+/g, ' ');
+
+      if (!tipo) {
+        invalidate(tipoSelect, true);
+        showToast('Selecciona el tipo de identificación.', 'error');
+        if (tipoSelect) tipoSelect.focus();
+        return;
+      }
+      const numerico = ['CC', 'TI', 'NIT'].includes(tipo);
+      const numeroValido = numerico
+        ? /^\d{1,20}$/.test(numero)
+        : /^[A-Z0-9-]{1,30}$/.test(numero);
+      if (!numero || !numeroValido) {
+        invalidate(numberInput, true);
+        showToast(
+          numerico
+            ? 'Para este tipo de documento el número solo admite dígitos (máximo 20).'
+            : 'El número de documento debe tener entre 1 y 30 caracteres alfanuméricos.',
+          'error'
+        );
+        if (numberInput) numberInput.focus();
+        return;
+      }
+      if (nombre.length < 2 || nombre.length > 120) {
+        invalidate(nameInput, true);
+        showToast('Ingresa el nombre completo del operador.', 'error');
+        if (nameInput) nameInput.focus();
+        return;
+      }
+
+      const button = $('#registerOperatorBtn');
+      if (button) button.disabled = true;
+      try {
+        const creado = await call('registrar_operador', {
+          input: {
+            tipo_documento: tipo,
+            numero_documento: numero,
+            nombre_completo: nombre
+          }
+        });
+        state.actores = state.actores.filter((item) => item.id !== creado.id).concat(creado);
+        await setActor(creado);
+        form.reset();
+        [tipoSelect, numberInput, nameInput].forEach((input) => invalidate(input, false));
+        showToast(`Operador registrado: ${actorName(creado)}`, 'ok');
+      } catch (error) {
+        if (error && error.campo === 'numero_documento' && numberInput) {
+          invalidate(numberInput, true);
+          numberInput.focus();
+        } else if (error && error.campo === 'nombre_completo' && nameInput) {
+          invalidate(nameInput, true);
+          nameInput.focus();
+        } else if (error && error.campo === 'tipo_documento' && tipoSelect) {
+          invalidate(tipoSelect, true);
+          tipoSelect.focus();
         }
-        const actor = state.actores.find((item) => item.id === select.value);
-        if (!actor) {
-          showToast('Selecciona un usuario activo.', 'error');
-          return;
-        }
-        await setActor(actor);
-        showToast(`Operador activo: ${actor.email}`, 'ok');
-      });
-    }
+        showToast(errorMessage(error), 'error');
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
   }
 
   /* ========================================================================
@@ -648,7 +744,7 @@
 
     if (state.actor.perfil !== 'ADMINISTRADOR') {
       grid.innerHTML = '<p class="field__hint">Las tarifas solo las puede consultar y modificar un administrador.</p>';
-      if (notice) notice.textContent = `El operador ${state.actor.email} no tiene permisos para modificar parámetros.`;
+      if (notice) notice.textContent = `El operador ${actorName(state.actor)} no tiene permisos para modificar parámetros.`;
       if (save) save.disabled = true;
       return;
     }
@@ -1162,7 +1258,7 @@
       `Horas cobradas: ${horas}`,
       valor,
       `Total a pagar: ${fmtPesos(salida.total)}`,
-      `Registrado por: ${salida.usuario_correo} - Cédula ${salida.usuario_cedula}`,
+      `Registrado por: ${salida.usuario_correo || 'Operador'} - Cédula ${salida.usuario_cedula}`,
       line,
       'Pago confirmado. No se permite reimprimir.'
     ].join('\n');

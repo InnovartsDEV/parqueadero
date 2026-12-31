@@ -3,8 +3,9 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::time::Duration;
 
-pub const VERSION_ESQUEMA: i64 = 1;
+pub const VERSION_ESQUEMA: i64 = 2;
 pub const MIGRACION_001: &str = include_str!("../migrations/0001_init.sql");
+pub const MIGRACION_002: &str = include_str!("../migrations/0002_operador_documento.sql");
 
 fn configurar(conn: &Connection) -> Result<(), AppError> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -14,14 +15,24 @@ fn configurar(conn: &Connection) -> Result<(), AppError> {
 
 fn migrar(conn: &Connection) -> Result<(), AppError> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |fila| fila.get(0))?;
-    if version == 0 {
-        conn.execute_batch(MIGRACION_001)?;
-        conn.pragma_update(None, "user_version", VERSION_ESQUEMA)?;
-    } else if version > VERSION_ESQUEMA {
+    if version > VERSION_ESQUEMA {
         return Err(AppError::nuevo(
             "BASE_DATOS_VERSION_NO_SOPORTADA",
             "La base de datos fue creada con una versión más reciente del backend.",
         ));
+    }
+    if version == 0 {
+        conn.execute_batch(MIGRACION_001)?;
+    }
+    if version < 2 {
+        // La migración reconstruye usuarios mientras otras tablas la referencian.
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        let resultado = conn.execute_batch(MIGRACION_002);
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        resultado?;
+    }
+    if version < VERSION_ESQUEMA {
+        conn.pragma_update(None, "user_version", VERSION_ESQUEMA)?;
     }
     Ok(())
 }

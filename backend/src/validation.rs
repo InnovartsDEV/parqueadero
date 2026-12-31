@@ -33,6 +33,19 @@ pub fn validar_placa(valor: &str) -> Result<String, AppError> {
     Ok(placa)
 }
 
+/// Tipos de documento aceptados (identificación local e internacional).
+pub const TIPOS_DOCUMENTO: &[(&str, &str)] = &[
+    ("CC", "Cédula de ciudadanía"),
+    ("CE", "Cédula de extranjería"),
+    ("TI", "Tarjeta de identidad"),
+    ("PAS", "Pasaporte"),
+    ("PEP", "Permiso Especial de Permanencia"),
+    ("PPT", "Permiso por Protección Temporal"),
+    ("DNI", "Documento Nacional de Identidad"),
+    ("NIT", "Número de Identificación Tributaria"),
+    ("OTRO", "Otro documento"),
+];
+
 /// Valida formato de correo y lo devuelve en minúsculas.
 pub fn validar_email(valor: &str) -> Result<String, AppError> {
     let email = requerido(
@@ -49,6 +62,87 @@ pub fn validar_email(valor: &str) -> Result<String, AppError> {
         ));
     }
     Ok(lower)
+}
+
+/// El correo es opcional: vacío o ausente se guarda como NULL.
+pub fn validar_email_opcional(valor: Option<&str>) -> Result<Option<String>, AppError> {
+    match valor.map(str::trim).filter(|texto| !texto.is_empty()) {
+        Some(texto) => validar_email(texto).map(Some),
+        None => Ok(None),
+    }
+}
+
+pub fn parse_tipo_documento(valor: &str) -> Result<String, AppError> {
+    let texto = requerido(
+        valor,
+        "tipo_documento",
+        "El tipo de documento es obligatorio.",
+    )?
+    .to_uppercase();
+    if TIPOS_DOCUMENTO.iter().any(|(codigo, _)| *codigo == texto) {
+        Ok(texto)
+    } else {
+        Err(AppError::campo(
+            "TIPO_DOCUMENTO_INVALIDO",
+            "Seleccione un tipo de documento válido.",
+            "tipo_documento",
+        ))
+    }
+}
+
+/// Normaliza y valida el número según el tipo de documento.
+/// CC, TI y NIT son numéricos; los demás admiten letras y guiones.
+pub fn validar_documento(tipo_documento: &str, valor: &str) -> Result<String, AppError> {
+    let limpio = requerido(valor, "numero_documento", "El número de documento es obligatorio")?;
+    let numero: String = limpio
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(|c| c.to_uppercase())
+        .collect();
+    let numerico = matches!(tipo_documento, "CC" | "TI" | "NIT");
+    if numerico {
+        if numero.is_empty() || numero.len() > 20 || !numero.chars().all(|c| c.is_ascii_digit()) {
+            return Err(AppError::campo(
+                "DOCUMENTO_INVALIDO",
+                "Para este tipo de documento el número solo admite dígitos (máximo 20).",
+                "numero_documento",
+            ));
+        }
+    } else if numero.is_empty()
+        || numero.len() > 30
+        || !numero
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return Err(AppError::campo(
+            "DOCUMENTO_INVALIDO",
+            "El número de documento debe tener entre 1 y 30 caracteres alfanuméricos.",
+            "numero_documento",
+        ));
+    }
+    Ok(numero)
+}
+
+pub fn validar_nombre_completo(valor: &str) -> Result<String, AppError> {
+    let nombre = requerido(
+        valor,
+        "nombre_completo",
+        "El nombre completo es obligatorio.",
+    )?;
+    let longitud = nombre.chars().count();
+    let valido = (2..=120).contains(&longitud)
+        && nombre.chars().any(|c| c.is_alphanumeric())
+        && nombre
+            .chars()
+            .all(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '\'' | '-' | '.'));
+    if !valido {
+        return Err(AppError::campo(
+            "NOMBRE_INVALIDO",
+            "Ingrese un nombre completo válido (entre 2 y 120 caracteres).",
+            "nombre_completo",
+        ));
+    }
+    Ok(nombre.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 fn es_email_valido(email: &str) -> bool {

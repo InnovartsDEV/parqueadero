@@ -125,6 +125,8 @@ impl TipoTiquete {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Actor {
     pub id: String,
+    pub tipo_documento: String,
+    pub nombre_completo: String,
     pub email: String,
     pub cedula: String,
     pub perfil: Perfil,
@@ -133,6 +135,8 @@ pub struct Actor {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsuarioRef {
     pub id: String,
+    pub tipo_documento: String,
+    pub nombre_completo: String,
     pub email: String,
     pub cedula: String,
     pub perfil: Perfil,
@@ -141,6 +145,8 @@ pub struct UsuarioRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActorOpcion {
     pub id: String,
+    pub tipo_documento: String,
+    pub nombre_completo: String,
     pub email: String,
     pub cedula: String,
     pub perfil: Perfil,
@@ -153,6 +159,8 @@ pub struct ActorOpcion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsuarioDto {
     pub id: String,
+    pub tipo_documento: String,
+    pub nombre_completo: String,
     pub email: String,
     pub cedula: String,
     pub perfil: Perfil,
@@ -163,7 +171,10 @@ pub struct UsuarioDto {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CrearUsuarioInput {
-    pub email: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub tipo_documento: String,
+    pub nombre_completo: String,
     pub cedula: String,
     pub perfil: String,
     #[serde(default)]
@@ -171,8 +182,18 @@ pub struct CrearUsuarioInput {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct RegistrarOperadorInput {
+    pub tipo_documento: String,
+    pub numero_documento: String,
+    pub nombre_completo: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct ActualizarUsuarioInput {
-    pub email: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub tipo_documento: String,
+    pub nombre_completo: String,
     pub cedula: String,
     pub perfil: String,
 }
@@ -446,6 +467,7 @@ pub struct OpcionCatalogoDto {
 pub struct CatalogoDto {
     pub parques: Vec<OpcionCatalogoDto>,
     pub tipos_vehiculo: Vec<OpcionCatalogoDto>,
+    pub tipos_documento: Vec<OpcionCatalogoDto>,
     pub perfiles: Vec<OpcionCatalogoDto>,
     pub estados_usuario: Vec<OpcionCatalogoDto>,
     pub modalidades: Vec<OpcionCatalogoDto>,

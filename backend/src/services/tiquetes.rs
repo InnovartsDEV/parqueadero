@@ -40,7 +40,7 @@ pub(crate) fn obtener_tiquete(
         .query_row(
             "SELECT t.id, t.codigo, t.tipo, t.ingreso_id, t.salida_id, t.contenido, t.estado,
                     t.creado_en, t.impreso_en,
-                    u.id, u.email, u.cedula, u.perfil
+                    u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil
              FROM tiquetes t
              LEFT JOIN usuarios u ON u.id = t.impreso_por
              WHERE t.id = ?1",
@@ -60,6 +60,8 @@ pub(crate) fn obtener_tiquete(
                     fila.get::<_, Option<String>>(10)?,
                     fila.get::<_, Option<String>>(11)?,
                     fila.get::<_, Option<String>>(12)?,
+                    fila.get::<_, Option<String>>(13)?,
+                    fila.get::<_, Option<String>>(14)?,
                 ))
             },
         )
@@ -76,6 +78,8 @@ pub(crate) fn obtener_tiquete(
         creado_en,
         impreso_en,
         uid,
+        tipo_documento,
+        nombre_completo,
         email,
         cedula,
         perfil,
@@ -84,9 +88,18 @@ pub(crate) fn obtener_tiquete(
         return Ok(None);
     };
 
-    let impreso_por = match (uid, email, cedula, perfil) {
-        (Some(id), Some(email), Some(cedula), Some(perfil)) => Some(UsuarioRef {
+    let impreso_por = match (uid, tipo_documento, nombre_completo, email, cedula, perfil) {
+        (
+            Some(id),
+            Some(tipo_documento),
+            Some(nombre_completo),
+            Some(email),
+            Some(cedula),
+            Some(perfil),
+        ) => Some(UsuarioRef {
             id,
+            tipo_documento,
+            nombre_completo,
             email,
             cedula,
             perfil: parse_perfil_bd(&perfil)?,
@@ -110,6 +123,33 @@ pub(crate) fn obtener_tiquete(
 
 const SEPARADOR: &str = "========================================";
 
+fn etiqueta_documento(tipo: &str) -> &str {
+    match tipo {
+        "CC" => "Cédula",
+        "CE" => "Cédula de extranjería",
+        "TI" => "Tarjeta de identidad",
+        "PAS" => "Pasaporte",
+        "PEP" => "PEP",
+        "PPT" => "PPT",
+        "DNI" => "DNI",
+        "NIT" => "NIT",
+        _ => "Documento",
+    }
+}
+
+fn responsable(actor: &Actor) -> String {
+    let documento = format!(
+        "{} {}",
+        etiqueta_documento(&actor.tipo_documento),
+        actor.cedula
+    );
+    if actor.email.is_empty() {
+        format!("{} - {documento}", actor.nombre_completo)
+    } else {
+        format!("{} - {documento}", actor.email)
+    }
+}
+
 pub(crate) fn construir_tiquete_ingreso(
     codigo: &str,
     placa: &str,
@@ -125,15 +165,14 @@ Placa: {placa}\n\
 Tipo de vehículo: {}\n\
 Parqueadero: {}\n\
 Fecha y hora de ingreso: {}\n\
-Registrado por: {} - Cédula {}\n\
+Registrado por: {}\n\
 {SEPARADOR}\n\
 Conserve este tiquete.\n\
 No se permite reimprimir.\n",
         tipo_vehiculo.as_str(),
         parqueadero.as_str(),
         formatear_tiquete(ingreso_en),
-        actor.email,
-        actor.cedula
+        responsable(actor)
     )
 }
 
@@ -177,7 +216,7 @@ Tiempo de permanencia: {permanencia}\n\
 Horas cobradas: {horas}\n\
 {valor}\n\
 Total a pagar: {total}\n\
-Registrado por: {email} - Cédula {cedula}\n\
+Registrado por: {responsable}\n\
 {SEPARADOR}\n\
 Pago confirmado. No se permite reimprimir.\n",
         codigo_ingreso = datos.codigo_ingreso,
@@ -191,8 +230,7 @@ Pago confirmado. No se permite reimprimir.\n",
         horas = horas,
         valor = valor,
         total = formatear_pesos(datos.total),
-        email = datos.actor.email,
-        cedula = datos.actor.cedula,
+        responsable = responsable(datos.actor),
     )
 }
 

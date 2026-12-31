@@ -48,7 +48,7 @@ fn obtener_parametro(
     let fila = conn
         .query_row(
             "SELECT t.parqueadero, t.tipo_vehiculo, t.modalidad, t.valor, t.actualizado_en,
-                    u.id, u.email, u.cedula, u.perfil
+                    u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil
              FROM tarifas t
              LEFT JOIN usuarios u ON u.id = t.actualizado_por
              WHERE t.parqueadero = ?1 AND t.tipo_vehiculo = ?2",
@@ -64,18 +64,48 @@ fn obtener_parametro(
                     fila.get::<_, Option<String>>(6)?,
                     fila.get::<_, Option<String>>(7)?,
                     fila.get::<_, Option<String>>(8)?,
+                    fila.get::<_, Option<String>>(9)?,
+                    fila.get::<_, Option<String>>(10)?,
                 ))
             },
         )
         .optional()?;
 
-    let Some((parque, tipo, modalidad, valor, actualizado_en, uid, email, cedula, perfil)) = fila
+    let Some((
+        parque,
+        tipo,
+        modalidad,
+        valor,
+        actualizado_en,
+        uid,
+        tipo_documento,
+        nombre_completo,
+        email,
+        cedula,
+        perfil,
+    )) = fila
     else {
         return Ok(None);
     };
-    let actualizado_por = match (uid, email, cedula, perfil) {
-        (Some(id), Some(email), Some(cedula), Some(perfil)) => Some(UsuarioRef {
+    let actualizado_por = match (
+        uid,
+        tipo_documento,
+        nombre_completo,
+        email,
+        cedula,
+        perfil,
+    ) {
+        (
+            Some(id),
+            Some(tipo_documento),
+            Some(nombre_completo),
+            Some(email),
+            Some(cedula),
+            Some(perfil),
+        ) => Some(UsuarioRef {
             id,
+            tipo_documento,
+            nombre_completo,
             email,
             cedula,
             perfil: parse_perfil_bd(&perfil)?,
@@ -101,7 +131,7 @@ pub fn listar_parametros(
     requerir_admin(&actor)?;
     let mut stmt = conn.prepare(
         "SELECT t.parqueadero, t.tipo_vehiculo, t.modalidad, t.valor, t.actualizado_en,
-                u.id, u.email, u.cedula, u.perfil
+                u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil
          FROM tarifas t
          LEFT JOIN usuarios u ON u.id = t.actualizado_por
          ORDER BY CASE t.parqueadero WHEN 'A' THEN 1 ELSE 2 END,
@@ -118,15 +148,45 @@ pub fn listar_parametros(
             fila.get::<_, Option<String>>(6)?,
             fila.get::<_, Option<String>>(7)?,
             fila.get::<_, Option<String>>(8)?,
+            fila.get::<_, Option<String>>(9)?,
+            fila.get::<_, Option<String>>(10)?,
         ))
     })?;
 
     let mut parametros = Vec::new();
     for fila in filas {
-        let (parque, tipo, modalidad, valor, actualizado_en, uid, email, cedula, perfil) = fila?;
-        let actualizado_por = match (uid, email, cedula, perfil) {
-            (Some(id), Some(email), Some(cedula), Some(perfil)) => Some(UsuarioRef {
+        let (
+            parque,
+            tipo,
+            modalidad,
+            valor,
+            actualizado_en,
+            uid,
+            tipo_documento,
+            nombre_completo,
+            email,
+            cedula,
+            perfil,
+        ) = fila?;
+        let actualizado_por = match (
+            uid,
+            tipo_documento,
+            nombre_completo,
+            email,
+            cedula,
+            perfil,
+        ) {
+            (
+                Some(id),
+                Some(tipo_documento),
+                Some(nombre_completo),
+                Some(email),
+                Some(cedula),
+                Some(perfil),
+            ) => Some(UsuarioRef {
                 id,
+                tipo_documento,
+                nombre_completo,
                 email,
                 cedula,
                 perfil: parse_perfil_bd(&perfil)?,

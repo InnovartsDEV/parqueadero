@@ -62,7 +62,9 @@ fn crear_usuario(
         reloj,
         actor_id,
         CrearUsuarioInput {
-            email: email.to_string(),
+            email: Some(email.to_string()),
+            tipo_documento: "CC".to_string(),
+            nombre_completo: format!("Usuario {cedula}"),
             cedula: cedula.to_string(),
             perfil: perfil.to_string(),
             estado: Some("ACTIVO".to_string()),
@@ -293,7 +295,9 @@ fn usuarios_validaciones_roles_y_estado() {
         &reloj,
         ADMIN,
         CrearUsuarioInput {
-            email: "OPERADOR@garita.local".into(),
+            email: Some("OPERADOR@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Operador Duplicado".into(),
             cedula: "2020202020".into(),
             perfil: "OPERADOR".into(),
             estado: Some("ACTIVO".into()),
@@ -306,20 +310,24 @@ fn usuarios_validaciones_roles_y_estado() {
         &reloj,
         ADMIN,
         CrearUsuarioInput {
-            email: "otro@garita.local".into(),
+            email: Some("otro@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Otro Operador".into(),
             cedula: "1010101010".into(),
             perfil: "OPERADOR".into(),
             estado: Some("ACTIVO".into()),
         },
     ));
-    assert_eq!((dup_cedula.codigo.as_str(), dup_cedula.campo.as_deref()), ("CEDULA_DUPLICADA", Some("cedula")));
+    assert_eq!((dup_cedula.codigo.as_str(), dup_cedula.campo.as_deref()), ("DOCUMENTO_DUPLICADO", Some("numero_documento")));
 
     let mal_email = error_de(usuarios::crear_usuario(
         &mut conn,
         &reloj,
         ADMIN,
         CrearUsuarioInput {
-            email: "correo-malo".into(),
+            email: Some("correo-malo".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Correo Malo".into(),
             cedula: "3030303030".into(),
             perfil: "OPERADOR".into(),
             estado: Some("ACTIVO".into()),
@@ -332,21 +340,24 @@ fn usuarios_validaciones_roles_y_estado() {
         &reloj,
         ADMIN,
         CrearUsuarioInput {
-            email: "bueno@garita.local".into(),
+            email: Some("bueno@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Documento Malo".into(),
             cedula: "12AB".into(),
             perfil: "OPERADOR".into(),
             estado: Some("ACTIVO".into()),
         },
     ));
-    assert_eq!(mala_cedula.codigo, "CEDULA_INVALIDA");
-    assert_eq!(mala_cedula.mensaje, "La cédula solo admite números.");
+    assert_eq!((mala_cedula.codigo.as_str(), mala_cedula.campo.as_deref()), ("DOCUMENTO_INVALIDO", Some("numero_documento")));
 
     let mal_perfil = error_de(usuarios::crear_usuario(
         &mut conn,
         &reloj,
         ADMIN,
         CrearUsuarioInput {
-            email: "bueno@garita.local".into(),
+            email: Some("bueno@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Perfil Malo".into(),
             cedula: "3030303030".into(),
             perfil: "SUPERVISOR".into(),
             estado: Some("ACTIVO".into()),
@@ -359,7 +370,9 @@ fn usuarios_validaciones_roles_y_estado() {
         &reloj,
         ADMIN,
         CrearUsuarioInput {
-            email: "bueno@garita.local".into(),
+            email: Some("bueno@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Sin Estado".into(),
             cedula: "3030303030".into(),
             perfil: "OPERADOR".into(),
             estado: None,
@@ -394,7 +407,9 @@ fn usuarios_validaciones_roles_y_estado() {
         &reloj,
         &operador.id,
         CrearUsuarioInput {
-            email: "nuevo@garita.local".into(),
+            email: Some("nuevo@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Nuevo Operador".into(),
             cedula: "4040404040".into(),
             perfil: "OPERADOR".into(),
             estado: Some("ACTIVO".into()),
@@ -409,7 +424,9 @@ fn usuarios_validaciones_roles_y_estado() {
         ADMIN,
         &operador.id,
         ActualizarUsuarioInput {
-            email: "operador2@garita.local".into(),
+            email: Some("operador2@garita.local".into()),
+            tipo_documento: "CC".into(),
+            nombre_completo: "Operador Editado".into(),
             cedula: "1010101011".into(),
             perfil: "ADMINISTRADOR".into(),
         },
@@ -1507,4 +1524,114 @@ fn triggers_rechazan_calculos_invalidos() {
         )
         .unwrap_err();
     assert!(error.to_string().contains("El codigo del tiquete de salida no coincide con la salida"));
+}
+
+// ============================================================================
+// Registro directo de operador (tipo de documento + número + nombre)
+// ============================================================================
+
+#[test]
+fn registro_directo_de_operador_valida_y_evita_duplicados() {
+    let (mut conn, reloj) = entorno();
+
+    let tipos: Vec<String> = catalogo::listar_tipos_documento()
+        .into_iter()
+        .map(|item| item.valor)
+        .collect();
+    for esperado in ["CC", "CE", "TI", "PAS", "PEP", "PPT", "DNI", "NIT", "OTRO"] {
+        assert!(tipos.contains(&esperado.to_string()), "falta {esperado}");
+    }
+
+    // Registro sin correo: queda OPERADOR ACTIVO y asociado a la sesión por su id.
+    let creado = usuarios::registrar_operador(
+        &mut conn,
+        &reloj,
+        RegistrarOperadorInput {
+            tipo_documento: "pas".to_string(),
+            numero_documento: " ab-12345 ".to_string(),
+            nombre_completo: "  María   Fernanda Gómez ".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(creado.tipo_documento, "PAS");
+    assert_eq!(creado.cedula, "AB-12345");
+    assert_eq!(creado.nombre_completo, "María Fernanda Gómez");
+    assert_eq!(creado.email, "");
+    assert_eq!(creado.perfil, Perfil::Operador);
+    assert_eq!(creado.estado, EstadoUsuario::Activo);
+    assert!(es_uuid(&creado.id));
+
+    let actor = usuarios::listar_actores_disponibles(&conn).unwrap();
+    assert!(actor.iter().any(|item| item.id == creado.id && item.nombre_completo == "María Fernanda Gómez"));
+    let log = acciones_log(&conn);
+    assert!(log.iter().any(|accion| accion == "USUARIO_CREADO"));
+
+    // Mismo tipo + mismo número: duplicado.
+    let duplicado = error_de(usuarios::registrar_operador(
+        &mut conn,
+        &reloj,
+        RegistrarOperadorInput {
+            tipo_documento: "PAS".to_string(),
+            numero_documento: "AB-12345".to_string(),
+            nombre_completo: "Otra Persona".into(),
+        },
+    ));
+    assert_eq!(
+        (duplicado.codigo.as_str(), duplicado.campo.as_deref()),
+        ("DOCUMENTO_DUPLICADO", Some("numero_documento"))
+    );
+
+    // Mismo número con otro tipo: permitido (unicidad por tipo + número).
+    let otro_tipo = usuarios::registrar_operador(
+        &mut conn,
+        &reloj,
+        RegistrarOperadorInput {
+            tipo_documento: "CE".to_string(),
+            numero_documento: "AB-12345".to_string(),
+            nombre_completo: "Otra Persona".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(otro_tipo.tipo_documento, "CE");
+
+    // Validaciones de campos.
+    let tipo_malo = error_de(usuarios::registrar_operador(
+        &mut conn,
+        &reloj,
+        RegistrarOperadorInput {
+            tipo_documento: "XYZ".to_string(),
+            numero_documento: "123".to_string(),
+            nombre_completo: "Persona Válida".into(),
+        },
+    ));
+    assert_eq!((tipo_malo.codigo.as_str(), tipo_malo.campo.as_deref()), ("TIPO_DOCUMENTO_INVALIDO", Some("tipo_documento")));
+
+    let numero_cc_malo = error_de(usuarios::registrar_operador(
+        &mut conn,
+        &reloj,
+        RegistrarOperadorInput {
+            tipo_documento: "CC".to_string(),
+            numero_documento: "12AB".to_string(),
+            nombre_completo: "Persona Válida".into(),
+        },
+    ));
+    assert_eq!((numero_cc_malo.codigo.as_str(), numero_cc_malo.campo.as_deref()), ("DOCUMENTO_INVALIDO", Some("numero_documento")));
+
+    let nombre_malo = error_de(usuarios::registrar_operador(
+        &mut conn,
+        &reloj,
+        RegistrarOperadorInput {
+            tipo_documento: "CC".to_string(),
+            numero_documento: "123456".to_string(),
+            nombre_completo: " ".into(),
+        },
+    ));
+    assert_eq!((nombre_malo.codigo.as_str(), nombre_malo.campo.as_deref()), ("CAMPO_OBLIGATORIO", Some("nombre_completo")));
+
+    // El operador registrado puede operar: genera ingreso y tiquete con su nombre/documento.
+    let ingreso = registrar(&mut conn, &reloj, &creado.id, "REG123", "VEHICULO", "A");
+    assert_eq!(ingreso.ingreso.registrado_por.id, creado.id);
+    assert_eq!(ingreso.ingreso.registrado_por.nombre_completo, "María Fernanda Gómez");
+    assert_eq!(ingreso.ingreso.registrado_por.tipo_documento, "PAS");
+    assert!(ingreso.tiquete.contenido.contains("María Fernanda Gómez - Pasaporte AB-12345"));
 }

@@ -39,7 +39,7 @@ fn parse_parque_bd(texto: &str) -> Result<Parqueadero, AppError> {
 
 const SELECT_INGRESO: &str = "
     SELECT i.id, i.codigo, i.placa, i.tipo_vehiculo, i.parqueadero, i.ingreso_en,
-           u.id, u.email, u.cedula, u.perfil,
+           u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil,
            t.id, t.estado
     FROM ingresos i
     JOIN usuarios u ON u.id = i.registrado_por
@@ -49,8 +49,8 @@ const SELECT_INGRESO: &str = "
 fn mapear_ingreso(fila: &rusqlite::Row<'_>) -> Result<IngresoDto, AppError> {
     let tipo: String = fila.get(3).map_err(|_| AppError::interno())?;
     let parque: String = fila.get(4).map_err(|_| AppError::interno())?;
-    let perfil: String = fila.get(9).map_err(|_| AppError::interno())?;
-    let tiquete_estado: String = fila.get(11).map_err(|_| AppError::interno())?;
+    let perfil: String = fila.get(11).map_err(|_| AppError::interno())?;
+    let tiquete_estado: String = fila.get(13).map_err(|_| AppError::interno())?;
     Ok(IngresoDto {
         id: fila.get(0).map_err(|_| AppError::interno())?,
         codigo: fila.get(1).map_err(|_| AppError::interno())?,
@@ -60,11 +60,13 @@ fn mapear_ingreso(fila: &rusqlite::Row<'_>) -> Result<IngresoDto, AppError> {
         ingreso_en: fila.get(5).map_err(|_| AppError::interno())?,
         registrado_por: UsuarioRef {
             id: fila.get(6).map_err(|_| AppError::interno())?,
-            email: fila.get(7).map_err(|_| AppError::interno())?,
-            cedula: fila.get(8).map_err(|_| AppError::interno())?,
+            tipo_documento: fila.get(7).map_err(|_| AppError::interno())?,
+            nombre_completo: fila.get(8).map_err(|_| AppError::interno())?,
+            email: fila.get(9).map_err(|_| AppError::interno())?,
+            cedula: fila.get(10).map_err(|_| AppError::interno())?,
             perfil: parse_perfil_bd(&perfil)?,
         },
-        tiquete_id: fila.get(10).map_err(|_| AppError::interno())?,
+        tiquete_id: fila.get(12).map_err(|_| AppError::interno())?,
         tiquete_impreso: tiquete_estado == EstadoTiquete::Impreso.as_str(),
     })
 }

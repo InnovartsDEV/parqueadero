@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension};
 pub fn cargar_actor(conn: &Connection, usuario_id: &str) -> Result<Actor, AppError> {
     let fila = conn
         .query_row(
-            "SELECT id, email, cedula, perfil, estado FROM usuarios WHERE id = ?1",
+            "SELECT id, tipo_documento, nombre_completo, COALESCE(email, ''), cedula, perfil, estado
+             FROM usuarios WHERE id = ?1",
             [usuario_id],
             |fila| {
                 Ok((
@@ -16,12 +17,14 @@ pub fn cargar_actor(conn: &Connection, usuario_id: &str) -> Result<Actor, AppErr
                     fila.get::<_, String>(2)?,
                     fila.get::<_, String>(3)?,
                     fila.get::<_, String>(4)?,
+                    fila.get::<_, String>(5)?,
+                    fila.get::<_, String>(6)?,
                 ))
             },
         )
         .optional()?;
 
-    let Some((id, email, cedula, perfil, estado)) = fila else {
+    let Some((id, tipo_documento, nombre_completo, email, cedula, perfil, estado)) = fila else {
         return Err(AppError::nuevo(
             "USUARIO_NO_ENCONTRADO",
             "El usuario seleccionado no existe.",
@@ -37,6 +40,8 @@ pub fn cargar_actor(conn: &Connection, usuario_id: &str) -> Result<Actor, AppErr
     };
     Ok(Actor {
         id,
+        tipo_documento,
+        nombre_completo,
         email,
         cedula,
         perfil,
@@ -56,6 +61,8 @@ pub fn requerir_admin(actor: &Actor) -> Result<(), AppError> {
 pub fn referencia(actor: &Actor) -> UsuarioRef {
     UsuarioRef {
         id: actor.id.clone(),
+        tipo_documento: actor.tipo_documento.clone(),
+        nombre_completo: actor.nombre_completo.clone(),
         email: actor.email.clone(),
         cedula: actor.cedula.clone(),
         perfil: actor.perfil,

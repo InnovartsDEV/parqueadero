@@ -3,11 +3,14 @@ use crate::audit::{registrar_log, AccionLog};
 use crate::error::AppError;
 use crate::ids::nuevo_id;
 use crate::models::{
-    ActorOpcion, ActualizarUsuarioInput, CambiarEstadoUsuarioInput, CrearUsuarioInput,
-    EstadoUsuario, Perfil, UsuarioDto,
+    Actor, ActorOpcion, ActualizarUsuarioInput, CambiarEstadoUsuarioInput, CrearUsuarioInput,
+    EstadoUsuario, Perfil, RegistrarOperadorInput, UsuarioDto,
 };
 use crate::tiempo::{formatear_bd, Reloj};
-use crate::validation::{parse_estado_usuario, parse_perfil, validar_cedula, validar_email};
+use crate::validation::{
+    parse_estado_usuario, parse_perfil, parse_tipo_documento, validar_documento,
+    validar_email_opcional, validar_nombre_completo,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 fn perfil_desde_bd(texto: &str) -> Result<Perfil, AppError> {
@@ -27,27 +30,29 @@ fn estado_desde_bd(texto: &str) -> Result<EstadoUsuario, AppError> {
 }
 
 fn mapear_usuario(fila: &rusqlite::Row<'_>) -> rusqlite::Result<UsuarioDto> {
-    let perfil: String = fila.get(3)?;
-    let estado: String = fila.get(4)?;
+    let perfil: String = fila.get(5)?;
+    let estado: String = fila.get(6)?;
     Ok(UsuarioDto {
         id: fila.get(0)?,
-        email: fila.get(1)?,
-        cedula: fila.get(2)?,
+        tipo_documento: fila.get(1)?,
+        nombre_completo: fila.get(2)?,
+        email: fila.get(3)?,
+        cedula: fila.get(4)?,
         perfil: perfil_desde_bd(&perfil).map_err(|_| rusqlite::Error::InvalidQuery)?,
         estado: estado_desde_bd(&estado).map_err(|_| rusqlite::Error::InvalidQuery)?,
-        creado_en: fila.get(5)?,
-        actualizado_en: fila.get(6)?,
+        creado_en: fila.get(7)?,
+        actualizado_en: fila.get(8)?,
     })
 }
 
+const SELECT_USUARIO: &str = "SELECT id, tipo_documento, nombre_completo,
+        COALESCE(email, ''), cedula, perfil, estado, creado_en, actualizado_en
+        FROM usuarios";
+
 fn obtener_usuario(conn: &Connection, id: &str) -> Result<Option<UsuarioDto>, AppError> {
+    let sql = format!("{SELECT_USUARIO} WHERE id = ?1");
     let usuario = conn
-        .query_row(
-            "SELECT id, email, cedula, perfil, estado, creado_en, actualizado_en
-             FROM usuarios WHERE id = ?1",
-            [id],
-            mapear_usuario,
-        )
+        .query_row(&sql, [id], mapear_usuario)
         .optional()
         .map_err(|error| {
             eprintln!("[garita_backend] usuario inválido en BD: {error}");
@@ -58,57 +63,70 @@ fn obtener_usuario(conn: &Connection, id: &str) -> Result<Option<UsuarioDto>, Ap
 
 fn verificar_duplicados(
     conn: &Connection,
-    email: &str,
+    email: Option<&str>,
+    tipo_documento: &str,
     cedula: &str,
     excluir_id: Option<&str>,
 ) -> Result<(), AppError> {
     let excluir = excluir_id.unwrap_or("");
-    let existe_email: Option<String> = conn
-        .query_row(
-            "SELECT id FROM usuarios WHERE lower(email) = lower(?1) AND id <> ?2",
-            params![email, excluir],
-            |fila| fila.get(0),
-        )
-        .optional()?;
-    if existe_email.is_some() {
-        return Err(AppError::campo(
-            "EMAIL_DUPLICADO",
-            "Ya existe un usuario con ese correo electrónico.",
-            "email",
-        ));
+    if let Some(email) = email {
+        let existe_email: Option<String> = conn
+            .query_row(
+                "SELECT id FROM usuarios WHERE lower(email) = lower(?1) AND id <> ?2",
+                params![email, excluir],
+                |fila| fila.get(0),
+            )
+            .optional()?;
+        if existe_email.is_some() {
+            return Err(AppError::campo(
+                "EMAIL_DUPLICADO",
+                "Ya existe un usuario con ese correo electrónico.",
+                "email",
+            ));
+        }
     }
-    let existe_cedula: Option<String> = conn
+    let existe_documento: Option<String> = conn
         .query_row(
-            "SELECT id FROM usuarios WHERE cedula = ?1 AND id <> ?2",
-            params![cedula, excluir],
+            "SELECT id FROM usuarios
+             WHERE tipo_documento = ?1 AND cedula = ?2 AND id <> ?3",
+            params![tipo_documento, cedula, excluir],
             |fila| fila.get(0),
         )
         .optional()?;
-    if existe_cedula.is_some() {
+    if existe_documento.is_some() {
         return Err(AppError::campo(
-            "CEDULA_DUPLICADA",
-            "Ya existe un usuario con esa cédula.",
-            "cedula",
+            "DOCUMENTO_DUPLICADO",
+            "Ya existe un usuario con ese tipo y número de documento.",
+            "numero_documento",
         ));
     }
     Ok(())
 }
 
-/// Usuarios activos disponibles para que el frontend seleccione quién opera
-/// (no hay inicio de sesión). No requiere actor ni registra log.
+fn descripcion_email(email: &Option<String>) -> String {
+    match email {
+        Some(valor) if !valor.is_empty() => format!("correo {valor}"),
+        _ => "sin correo".to_string(),
+    }
+}
+
+/// Usuarios activos disponibles para restaurar la sesión (no hay inicio de sesión).
+/// No requiere actor ni registra log.
 pub fn listar_actores_disponibles(conn: &Connection) -> Result<Vec<ActorOpcion>, AppError> {
     let mut stmt = conn.prepare(
-        "SELECT id, email, cedula, perfil
+        "SELECT id, tipo_documento, nombre_completo, COALESCE(email, ''), cedula, perfil
          FROM usuarios
          WHERE estado = 'ACTIVO'
          ORDER BY creado_en, id",
     )?;
     let filas = stmt.query_map([], |fila| {
-        let perfil: String = fila.get(3)?;
+        let perfil: String = fila.get(5)?;
         Ok(ActorOpcion {
             id: fila.get(0)?,
-            email: fila.get(1)?,
-            cedula: fila.get(2)?,
+            tipo_documento: fila.get(1)?,
+            nombre_completo: fila.get(2)?,
+            email: fila.get(3)?,
+            cedula: fila.get(4)?,
             perfil: perfil_desde_bd(&perfil).map_err(|_| rusqlite::Error::InvalidQuery)?,
         })
     })?;
@@ -126,10 +144,8 @@ pub fn listar_actores_disponibles(conn: &Connection) -> Result<Vec<ActorOpcion>,
 pub fn listar_usuarios(conn: &Connection, actor_id: &str) -> Result<Vec<UsuarioDto>, AppError> {
     let actor = cargar_actor(conn, actor_id)?;
     requerir_admin(&actor)?;
-    let mut stmt = conn.prepare(
-        "SELECT id, email, cedula, perfil, estado, creado_en, actualizado_en
-         FROM usuarios ORDER BY creado_en, id",
-    )?;
+    let sql = format!("{SELECT_USUARIO} ORDER BY creado_en, id");
+    let mut stmt = conn.prepare(&sql)?;
     let filas = stmt.query_map([], mapear_usuario)?;
     let mut usuarios = Vec::new();
     for fila in filas {
@@ -141,7 +157,52 @@ pub fn listar_usuarios(conn: &Connection, actor_id: &str) -> Result<Vec<UsuarioD
     Ok(usuarios)
 }
 
-/// RF-08: crear usuario (solo administrador).
+/// Registro directo de operador desde la vista de Registro (sin selección previa).
+/// Crea un usuario OPERADOR ACTIVO sin correo y lo deja listo como actor de la sesión.
+pub fn registrar_operador(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    input: RegistrarOperadorInput,
+) -> Result<UsuarioDto, AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+    let tipo_documento = parse_tipo_documento(&input.tipo_documento)?;
+    let cedula = validar_documento(&tipo_documento, &input.numero_documento)?;
+    let nombre_completo = validar_nombre_completo(&input.nombre_completo)?;
+    verificar_duplicados(&tx, None, &tipo_documento, &cedula, None)?;
+
+    let ahora = formatear_bd(reloj.ahora());
+    let id = nuevo_id();
+    tx.execute(
+        "INSERT INTO usuarios
+           (id, tipo_documento, cedula, nombre_completo, email, perfil, estado, creado_en, actualizado_en)
+         VALUES (?1, ?2, ?3, ?4, NULL, 'OPERADOR', 'ACTIVO', ?5, ?5)",
+        params![id, tipo_documento, cedula, nombre_completo, ahora],
+    )?;
+    let creado = obtener_usuario(&tx, &id)?.ok_or_else(AppError::interno)?;
+    let actor = Actor {
+        id: creado.id.clone(),
+        tipo_documento: creado.tipo_documento.clone(),
+        nombre_completo: creado.nombre_completo.clone(),
+        email: creado.email.clone(),
+        cedula: creado.cedula.clone(),
+        perfil: creado.perfil,
+    };
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora,
+        AccionLog::UsuarioCreado,
+        format!(
+            "Operador registrado: {} ({}, documento {} {}), perfil OPERADOR, estado ACTIVO.",
+            creado.nombre_completo, creado.id, creado.tipo_documento, creado.cedula
+        ),
+    )?;
+    tx.commit()?;
+    Ok(creado)
+}
+
+/// RF-08: crear usuario (solo administrador). El correo es opcional.
 pub fn crear_usuario(
     conn: &mut Connection,
     reloj: &dyn Reloj,
@@ -152,18 +213,36 @@ pub fn crear_usuario(
     let actor = cargar_actor(&tx, actor_id)?;
     requerir_admin(&actor)?;
 
-    let email = validar_email(&input.email)?;
-    let cedula = validar_cedula(&input.cedula)?;
+    let email = validar_email_opcional(input.email.as_deref())?;
+    let tipo_documento = parse_tipo_documento(&input.tipo_documento)?;
+    let cedula = validar_documento(&tipo_documento, &input.cedula)?;
+    let nombre_completo = validar_nombre_completo(&input.nombre_completo)?;
     let perfil = parse_perfil(&input.perfil)?;
     let estado = parse_estado_usuario(input.estado.as_deref().unwrap_or(""))?;
-    verificar_duplicados(&tx, &email, &cedula, None)?;
+    verificar_duplicados(
+        &tx,
+        email.as_deref(),
+        &tipo_documento,
+        &cedula,
+        None,
+    )?;
 
     let ahora = formatear_bd(reloj.ahora());
     let id = nuevo_id();
     tx.execute(
-        "INSERT INTO usuarios (id, email, cedula, perfil, estado, creado_en, actualizado_en)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-        params![id, email, cedula, perfil.as_str(), estado.as_str(), ahora],
+        "INSERT INTO usuarios
+           (id, tipo_documento, cedula, nombre_completo, email, perfil, estado, creado_en, actualizado_en)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        params![
+            id,
+            tipo_documento,
+            cedula,
+            nombre_completo,
+            email,
+            perfil.as_str(),
+            estado.as_str(),
+            ahora
+        ],
     )?;
     registrar_log(
         &tx,
@@ -171,7 +250,10 @@ pub fn crear_usuario(
         &ahora,
         AccionLog::UsuarioCreado,
         format!(
-            "Usuario {id} creado: correo {email}, cédula {cedula}, perfil {}, estado {}.",
+            "Usuario {id} creado: {} documento {} {}, nombre {nombre_completo}, perfil {}, estado {}.",
+            descripcion_email(&email),
+            tipo_documento,
+            cedula,
             perfil.as_str(),
             estado.as_str()
         ),
@@ -181,7 +263,7 @@ pub fn crear_usuario(
     Ok(creado)
 }
 
-/// RF-08: editar correo, cédula o perfil (solo administrador).
+/// RF-08: editar correo, documento, nombre o perfil (solo administrador).
 /// El estado se cambia con `cambiar_estado_usuario`.
 pub fn actualizar_usuario(
     conn: &mut Connection,
@@ -194,21 +276,50 @@ pub fn actualizar_usuario(
     let actor = cargar_actor(&tx, actor_id)?;
     requerir_admin(&actor)?;
 
-    let email = validar_email(&input.email)?;
-    let cedula = validar_cedula(&input.cedula)?;
+    let email = validar_email_opcional(input.email.as_deref())?;
+    let tipo_documento = parse_tipo_documento(&input.tipo_documento)?;
+    let cedula = validar_documento(&tipo_documento, &input.cedula)?;
+    let nombre_completo = validar_nombre_completo(&input.nombre_completo)?;
     let perfil = parse_perfil(&input.perfil)?;
 
     let anterior = obtener_usuario(&tx, usuario_id)?.ok_or_else(|| {
         AppError::nuevo("USUARIO_NO_ENCONTRADO", "El usuario que desea editar no existe.")
     })?;
-    verificar_duplicados(&tx, &email, &cedula, Some(usuario_id))?;
+    verificar_duplicados(
+        &tx,
+        email.as_deref(),
+        &tipo_documento,
+        &cedula,
+        Some(usuario_id),
+    )?;
 
+    let email_anterior = if anterior.email.is_empty() {
+        None
+    } else {
+        Some(anterior.email.clone())
+    };
     let mut cambios = Vec::new();
-    if anterior.email != email {
-        cambios.push(format!("correo: {} -> {}", anterior.email, email));
+    if email_anterior != email {
+        cambios.push(format!(
+            "correo: {} -> {}",
+            descripcion_email(&email_anterior),
+            descripcion_email(&email)
+        ));
+    }
+    if anterior.tipo_documento != tipo_documento {
+        cambios.push(format!(
+            "tipo de documento: {} -> {}",
+            anterior.tipo_documento, tipo_documento
+        ));
     }
     if anterior.cedula != cedula {
-        cambios.push(format!("cédula: {} -> {}", anterior.cedula, cedula));
+        cambios.push(format!("número de documento: {} -> {}", anterior.cedula, cedula));
+    }
+    if anterior.nombre_completo != nombre_completo {
+        cambios.push(format!(
+            "nombre: {} -> {}",
+            anterior.nombre_completo, nombre_completo
+        ));
     }
     if anterior.perfil != perfil {
         cambios.push(format!(
@@ -226,9 +337,18 @@ pub fn actualizar_usuario(
     let ahora = formatear_bd(reloj.ahora());
     tx.execute(
         "UPDATE usuarios
-         SET email = ?1, cedula = ?2, perfil = ?3, actualizado_en = ?4
-         WHERE id = ?5",
-        params![email, cedula, perfil.as_str(), ahora, usuario_id],
+         SET tipo_documento = ?1, cedula = ?2, nombre_completo = ?3, email = ?4,
+             perfil = ?5, actualizado_en = ?6
+         WHERE id = ?7",
+        params![
+            tipo_documento,
+            cedula,
+            nombre_completo,
+            email,
+            perfil.as_str(),
+            ahora,
+            usuario_id
+        ],
     )?;
     registrar_log(
         &tx,
@@ -279,7 +399,7 @@ pub fn cambiar_estado_usuario(
         accion,
         format!(
             "Usuario {usuario_id} ({}) {verbo}: estado {} -> {}.",
-            anterior.email,
+            anterior.nombre_completo,
             anterior.estado.as_str(),
             nuevo_estado.as_str()
         ),

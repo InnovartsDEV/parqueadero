@@ -132,7 +132,7 @@
               <span data-current-date>Miércoles 30 de diciembre</span>
             </p>
             <h1 id="registroTitle">Registro de operador</h1>
-            <p class="pagehead__lede">Elige el usuario activo que opera la garita. Su identidad queda asociada a cada movimiento del turno.</p>
+            <p class="pagehead__lede">Registra los datos del operador que inicia el turno. Su identidad queda asociada a cada movimiento.</p>
           </div>
         </header>
 
@@ -152,24 +152,32 @@
                   ¿Quién opera la garita?
                 </legend>
 
-                <div class="field">
-                  <label for="actorSelect">Usuario activo</label>
-                  <div class="select-wrap">
-                    <select id="actorSelect" name="actorSelect"></select>
-                    <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+                <div class="registro-doc-fields">
+                  <div class="field">
+                    <label for="operatorDocType">Tipo de identificación</label>
+                    <div class="select-wrap">
+                      <select id="operatorDocType" name="tipo_documento" required></select>
+                      <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+                    </div>
                   </div>
-                  <p class="field__hint" id="actorHint">Los usuarios se administran desde el backend local (sin contraseña).</p>
+
+                  <div class="field">
+                    <label for="operatorDocNumber">Número de identificación</label>
+                    <input class="input" id="operatorDocNumber" name="numero_documento" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="Ej. 1020334556" required>
+                  </div>
+
+                  <div class="field">
+                    <label for="operatorFullName">Nombre completo</label>
+                    <input class="input" id="operatorFullName" name="nombre_completo" type="text" autocomplete="name" maxlength="120" placeholder="Nombres y apellidos" required>
+                  </div>
                 </div>
 
-                <div class="field">
-                  <span class="label">Detalle del usuario</span>
-                  <p class="field__hint" id="actorInfoText">Sin usuarios disponibles.</p>
-                </div>
+                <p class="field__hint" id="actorHint" role="status">El operador queda activo en esta sesión y asociado a las entradas y salidas que registres.</p>
               </fieldset>
 
-              <button type="submit" class="btn btn--primary btn--block">
+              <button type="submit" class="btn btn--primary btn--block" id="registerOperatorBtn">
                 <svg class="ico" aria-hidden="true"><use href="#i-user"></use></svg>
-                <span>Usar este operador</span>
+                <span>Registrar operador</span>
                 <svg class="ico ico--end" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
               </button>
             </form>
@@ -181,7 +189,7 @@
             <p class="operator-card__name" id="operatorCardName">Sin operador</p>
             <p class="operator-card__doc" id="operatorCardDoc">—</p>
             <div class="operator-card__rule" aria-hidden="true"></div>
-            <p class="operator-card__note">Este usuario queda asociado a las entradas y salidas que se registren durante el turno.</p>
+            <p class="operator-card__note">Este operador queda asociado a las entradas y salidas que se registren durante el turno.</p>
             <p class="operator-card__foot"><span class="pulse-dot pulse-dot--yellow" aria-hidden="true"></span>Turno abierto</p>
           </aside>
         </div>

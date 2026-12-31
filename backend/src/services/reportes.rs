@@ -123,7 +123,7 @@ fn construir_reporte_recaudo(
     let mut stmt = conn.prepare(
         "SELECT s.id, s.codigo, s.salida_en, i.ingreso_en, s.segundos_permanencia,
                 i.placa, i.tipo_vehiculo, i.parqueadero, s.modalidad,
-                s.horas_cobradas, s.valor_tarifa, s.total, u.email, u.cedula
+                s.horas_cobradas, s.valor_tarifa, s.total, COALESCE(u.email, ''), u.cedula
          FROM salidas s
          JOIN ingresos i ON i.id = s.ingreso_id
          JOIN usuarios u ON u.id = s.registrado_por
@@ -221,7 +221,8 @@ fn construir_reporte_vehiculos(
     let mut stmt = conn.prepare(
         "SELECT i.id, i.codigo, i.placa, i.tipo_vehiculo, i.parqueadero, i.ingreso_en,
                 s.salida_en, s.codigo, s.modalidad, s.horas_cobradas, s.valor_tarifa, s.total,
-                ui.email, ui.cedula, us.email, us.cedula
+                COALESCE(ui.email, ''), ui.cedula,
+                CASE WHEN us.id IS NULL THEN NULL ELSE COALESCE(us.email, '') END, us.cedula
          FROM ingresos i
          JOIN usuarios ui ON ui.id = i.registrado_por
          LEFT JOIN salidas s ON s.ingreso_id = i.id

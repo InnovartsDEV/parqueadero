@@ -87,7 +87,7 @@ fn obtener_salida_por_ingreso(
             "SELECT s.id, s.codigo, s.ingreso_id, i.placa, i.tipo_vehiculo, i.parqueadero,
                     i.ingreso_en, s.salida_en, s.segundos_permanencia, s.minutos_permanencia,
                     s.modalidad, s.valor_tarifa, s.horas_cobradas, s.total,
-                    u.id, u.email, u.cedula, u.perfil,
+                    u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil,
                     t.id, t.estado
              FROM salidas s
              JOIN ingresos i ON i.id = s.ingreso_id
@@ -117,6 +117,8 @@ fn obtener_salida_por_ingreso(
                     fila.get::<_, String>(17)?,
                     fila.get::<_, String>(18)?,
                     fila.get::<_, String>(19)?,
+                    fila.get::<_, String>(20)?,
+                    fila.get::<_, String>(21)?,
                 ))
             },
         )
@@ -138,6 +140,8 @@ fn obtener_salida_por_ingreso(
         horas_cobradas,
         total,
         uid,
+        tipo_documento,
+        nombre_completo,
         email,
         cedula,
         perfil,
@@ -166,6 +170,8 @@ fn obtener_salida_por_ingreso(
         total,
         registrado_por: UsuarioRef {
             id: uid,
+            tipo_documento,
+            nombre_completo,
             email,
             cedula,
             perfil: parse_perfil_bd(&perfil)?,
