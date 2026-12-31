@@ -69,6 +69,7 @@ pub fn run() {
             tauri_commands::confirmar_pago_y_salida,
             tauri_commands::marcar_tiquete_impreso,
             tauri_commands::consultar_log,
+            tauri_commands::listar_logs,
             tauri_commands::generar_reporte_recaudo,
             tauri_commands::generar_reporte_vehiculos,
             tauri_commands::exportar_reporte_recaudo,

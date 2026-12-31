@@ -1,7 +1,9 @@
 use crate::error::AppError;
 use crate::models::Modalidad;
 
-pub const SEGUNDOS_MINIMOS_COBRO: i64 = 2 * 60;
+pub const SEGUNDOS_MINIMOS_COBRO: i64 = 15 * 60;
+/// La tarifa única cubre hasta 12 horas; después se cobra el doble (MOTO-B).
+pub const SEGUNDOS_TARIFA_UNICA_BASE: i64 = 12 * 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResultadoCalculo {
@@ -13,9 +15,9 @@ pub struct ResultadoCalculo {
 }
 
 /// RF-05 / RN-07:
-/// - Menos de 2 minutos (120 s): no se cobra (aplica también a MOTO-B).
+/// - Menos de 15 minutos (900 s): no se cobra (aplica también a MOTO-B).
 /// - HORA_FRACCION: toda fracción iniciada se cobra como hora completa.
-/// - TARIFA_UNICA: se cobra el valor configurado sin importar el tiempo.
+/// - TARIFA_UNICA: valor configurado hasta 12 h; después se cobra el doble.
 pub fn calcular(
     segundos_permanencia: i64,
     modalidad: Modalidad,
@@ -61,13 +63,25 @@ pub fn calcular(
                 cobra: true,
             })
         }
-        Modalidad::TarifaUnica => Ok(ResultadoCalculo {
-            segundos_permanencia,
-            minutos_permanencia,
-            horas_cobradas: 0,
-            total: valor_tarifa,
-            cobra: true,
-        }),
+        Modalidad::TarifaUnica => {
+            let total = if segundos_permanencia > SEGUNDOS_TARIFA_UNICA_BASE {
+                valor_tarifa.checked_mul(2).ok_or_else(|| {
+                    AppError::nuevo(
+                        "VALOR_FUERA_DE_RANGO",
+                        "El valor calculado excede el rango permitido.",
+                    )
+                })?
+            } else {
+                valor_tarifa
+            };
+            Ok(ResultadoCalculo {
+                segundos_permanencia,
+                minutos_permanencia,
+                horas_cobradas: 0,
+                total,
+                cobra: true,
+            })
+        }
     }
 }
 
@@ -81,11 +95,10 @@ mod tests {
 
     #[test]
     fn ejemplos_del_documento() {
-        // VEHICULO A 08:00 -> 08:01: 1 min = $0
-        let r = calc(1, Modalidad::HoraFraccion, 9400);
+        // Menos de 15 min = $0; desde 15 min se cobra la primera hora.
+        let r = calc(14, Modalidad::HoraFraccion, 9400);
         assert_eq!((r.horas_cobradas, r.total, r.cobra), (0, 0, false));
-        // VEHICULO A 08:00 -> 08:02: 2 min = 1 hora = $9.400
-        let r = calc(2, Modalidad::HoraFraccion, 9400);
+        let r = calc(15, Modalidad::HoraFraccion, 9400);
         assert_eq!((r.horas_cobradas, r.total), (1, 9400));
         // VEHICULO A 61 min = 2 horas = $18.800
         let r = calc(61, Modalidad::HoraFraccion, 9400);
@@ -96,49 +109,54 @@ mod tests {
         // VEHICULO B 135 min = 3 horas = $28.200
         let r = calc(135, Modalidad::HoraFraccion, 9400);
         assert_eq!((r.horas_cobradas, r.total), (3, 28200));
-        // MOTO B 210 min = tarifa única $5.000
-        let r = calc(210, Modalidad::TarifaUnica, 5000);
-        assert_eq!((r.horas_cobradas, r.total), (0, 5000));
-        // MOTO B 1 min = $0 (aplica la regla de menos de 2 minutos)
-        let r = calc(1, Modalidad::TarifaUnica, 5000);
+        // MOTO B 210 min = tarifa única $6.000
+        let r = calc(210, Modalidad::TarifaUnica, 6000);
+        assert_eq!((r.horas_cobradas, r.total), (0, 6000));
+        // MOTO B 14 min = $0
+        let r = calc(14, Modalidad::TarifaUnica, 6000);
         assert_eq!((r.horas_cobradas, r.total, r.cobra), (0, 0, false));
     }
 
     #[test]
     fn fronteras_de_segundos() {
-        // 119 s aún no cobra; 120 s ya cobra la primera hora o tarifa única.
-        let r = calcular(119, Modalidad::HoraFraccion, 9400).unwrap();
+        // 899 s aún no cobra; 900 s (15 min) cobra la primera hora / tarifa única.
+        let r = calcular(899, Modalidad::HoraFraccion, 9400).unwrap();
         assert_eq!((r.horas_cobradas, r.total), (0, 0));
-        let r = calcular(120, Modalidad::HoraFraccion, 9400).unwrap();
+        let r = calcular(900, Modalidad::HoraFraccion, 9400).unwrap();
         assert_eq!((r.horas_cobradas, r.total), (1, 9400));
-        let r = calcular(119, Modalidad::TarifaUnica, 5000).unwrap();
+        let r = calcular(899, Modalidad::TarifaUnica, 6000).unwrap();
         assert_eq!((r.horas_cobradas, r.total), (0, 0));
-        let r = calcular(120, Modalidad::TarifaUnica, 5000).unwrap();
-        assert_eq!((r.horas_cobradas, r.total), (0, 5000));
+        let r = calcular(900, Modalidad::TarifaUnica, 6000).unwrap();
+        assert_eq!((r.horas_cobradas, r.total), (0, 6000));
 
         // 1 h exacta = 1 hora; 1 h + 1 s = 2 horas.
         let r = calcular(3600, Modalidad::HoraFraccion, 9400).unwrap();
         assert_eq!((r.horas_cobradas, r.total), (1, 9400));
         let r = calcular(3601, Modalidad::HoraFraccion, 9400).unwrap();
         assert_eq!((r.horas_cobradas, r.total), (2, 18800));
-        // 3 h 30 min en MOTO B sigue siendo tarifa única.
-        let r = calcular(3 * 3600 + 30 * 60, Modalidad::TarifaUnica, 5000).unwrap();
-        assert_eq!((r.horas_cobradas, r.total), (0, 5000));
+
+        // MOTO B: hasta 12 h $6.000; más de 12 h $12.000.
+        let r = calcular(12 * 3600, Modalidad::TarifaUnica, 6000).unwrap();
+        assert_eq!((r.horas_cobradas, r.total), (0, 6000));
+        let r = calcular(12 * 3600 + 1, Modalidad::TarifaUnica, 6000).unwrap();
+        assert_eq!((r.horas_cobradas, r.total), (0, 12000));
+        let r = calcular(13 * 3600, Modalidad::TarifaUnica, 6000).unwrap();
+        assert_eq!((r.horas_cobradas, r.total), (0, 12000));
     }
 
     #[test]
     fn casos_de_aceptacion() {
-        // CA-08: 1 h y 1 min -> 2 horas.
+        // 1 h y 1 min -> 2 horas.
         let r = calc(61, Modalidad::HoraFraccion, 9400);
         assert_eq!((r.horas_cobradas, r.total), (2, 18800));
-        // CA-22: MOTO A 61 min -> 2 h x 4.700 = 9.400.
+        // MOTO A 61 min -> 2 h x 4.700 = 9.400.
         let r = calc(61, Modalidad::HoraFraccion, 4700);
         assert_eq!((r.horas_cobradas, r.total), (2, 9400));
-        // CA-21: MOTO B 3 h 30 min -> tarifa única 5.000.
-        let r = calc(210, Modalidad::TarifaUnica, 5000);
-        assert_eq!((r.horas_cobradas, r.total), (0, 5000));
-        // CA-23: MOTO B 1 min -> 0.
-        let r = calc(1, Modalidad::TarifaUnica, 5000);
-        assert_eq!((r.horas_cobradas, r.total), (0, 0));
+        // MOTO B 3 h 30 min -> tarifa única 6.000.
+        let r = calc(210, Modalidad::TarifaUnica, 6000);
+        assert_eq!((r.horas_cobradas, r.total), (0, 6000));
+        // MOTO B 13 h -> 12.000.
+        let r = calc(13 * 60, Modalidad::TarifaUnica, 6000);
+        assert_eq!((r.horas_cobradas, r.total), (0, 12000));
     }
 }

@@ -91,6 +91,11 @@
           <svg class="ico" aria-hidden="true"><use href="#i-sliders-horizontal"></use></svg>
           <span class="side-link__label">Tarifas</span>
         </a>
+        <a class="side-link" href="#/logs" data-view-link="logs">
+          <span class="side-link__num" aria-hidden="true">06</span>
+          <svg class="ico" aria-hidden="true"><use href="#i-list"></use></svg>
+          <span class="side-link__label">Logs</span>
+        </a>
       </nav>
 
       <div class="side-status" aria-label="Estado del turno">
@@ -476,7 +481,7 @@
                 <p class="panel-kicker">Referencia</p>
                 <h2>Tarifas vigentes</h2>
               </header>
-              <p class="salida-rates__note">Menos de 2 minutos no se cobra. Desde 2 minutos se aplica la modalidad configurada por parqueadero y tipo.</p>
+              <p class="salida-rates__note">Menos de 15 minutos no se cobra. Desde 15 minutos se cobra la hora completa o la tarifa única configurada.</p>
               <div class="rate-mini" id="salidaRates">
                 <div class="rate-mini__row">
                   <span><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Vehículo</span>
@@ -660,7 +665,7 @@
           <aside class="rule-card" aria-labelledby="ruleTitle">
             <p class="rule-card__kicker">Regla de cobro</p>
             <h2 id="ruleTitle">Hora o fracción / tarifa única</h2>
-            <p class="rule-card__lede">Permanencia menor a 2 minutos: no se cobra. Desde 2 minutos se aplica la modalidad de cada parqueadero y tipo de vehículo.</p>
+            <p class="rule-card__lede">Permanencia menor a 15 minutos: no se cobra. Desde 15 minutos se cobra la hora completa o la tarifa única. MOTO B: $6.000 entre 1 y 12 horas; $12.000 después de 12 horas.</p>
             <div class="rule-examples">
               <div class="rule-example">
                 <span>Hora o fracción</span>
@@ -671,7 +676,7 @@
                 <strong>Valor fijo</strong>
               </div>
               <div class="rule-example">
-                <span>Menos de 2 min</span>
+                <span>Menos de 15 min</span>
                 <strong>$ 0</strong>
               </div>
             </div>
@@ -681,6 +686,69 @@
             </p>
           </aside>
         </div>
+      </section>
+
+      <!-- ============================================================
+           06 · LOGS
+           ============================================================ -->
+      <section class="view view-frame view-frame--logs" data-view="logs" aria-labelledby="logsTitle" hidden>
+        <header class="pagehead">
+          <div class="pagehead__copy">
+            <p class="eyebrow">
+              <span class="pulse-dot pulse-dot--ink" aria-hidden="true"></span>
+              Auditoría
+              <span class="eyebrow__sep" aria-hidden="true">/</span>
+              <span data-current-date>Miércoles 30 de diciembre</span>
+            </p>
+            <h1 id="logsTitle">Logs</h1>
+            <p class="pagehead__lede">Todas las acciones registradas: fecha y hora, acción, quién la hizo y dónde ocurrió.</p>
+          </div>
+          <button type="button" class="btn btn--outline" id="refreshLogs">
+            <svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>
+            Actualizar
+          </button>
+        </header>
+
+        <section class="history-panel logs-panel" aria-labelledby="logsTableTitle">
+          <header class="history-toolbar">
+            <div>
+              <p class="panel-kicker">Actividad</p>
+              <h2 id="logsTableTitle">Registro completo</h2>
+            </div>
+            <div class="filters">
+              <div class="searchbox">
+                <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+                <input type="search" id="logsSearch" placeholder="Buscar acción, usuario o lugar" aria-label="Buscar logs" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+          </header>
+
+          <div class="table-wrap">
+            <table class="history-table logs-table">
+              <caption class="sr-only">Logs de auditoría: fecha y hora, acción, quién y dónde.</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Fecha y hora</th>
+                  <th scope="col">Acción</th>
+                  <th scope="col">Quién</th>
+                  <th scope="col">Dónde</th>
+                </tr>
+              </thead>
+              <tbody id="logsBody">
+                <tr class="log-row">
+                  <td colspan="4">Cargando logs…</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="history-cards logs-cards" id="logsCards"></div>
+          </div>
+
+          <footer class="history-foot" id="logsFoot">
+            <span>0 registros</span>
+            <span>Cada consulta a esta vista también queda registrada.</span>
+          </footer>
+        </section>
       </section>
     </main>
   </div>

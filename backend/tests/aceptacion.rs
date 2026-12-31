@@ -225,7 +225,7 @@ fn catalogo_inicial_y_parametros() {
             (Parqueadero::A, TipoVehiculo::Vehiculo, Modalidad::HoraFraccion, 9400),
             (Parqueadero::A, TipoVehiculo::Moto, Modalidad::HoraFraccion, 4700),
             (Parqueadero::B, TipoVehiculo::Vehiculo, Modalidad::HoraFraccion, 9400),
-            (Parqueadero::B, TipoVehiculo::Moto, Modalidad::TarifaUnica, 5000),
+            (Parqueadero::B, TipoVehiculo::Moto, Modalidad::TarifaUnica, 6000),
         ]
     );
 
@@ -930,7 +930,7 @@ fn multiples_ingresos_abiertos_seleccion_y_cierre_parcial() {
     ));
     assert_eq!((ajeno.codigo.as_str(), ajeno.campo.as_deref()), ("INGRESO_NO_ABIERTO", Some("ingreso_id")));
 
-    // Selecciona el segundo (MOTO B): 2 h 30 min -> tarifa única 5.000.
+    // Selecciona el segundo (MOTO B): 2 h 30 min -> tarifa única 6.000.
     let seleccion = calcular(&mut conn, &reloj, &operador, "MUL123", Some(&segundo.ingreso.id));
     assert!(!seleccion.requiere_seleccion);
     let calculo = seleccion.calculo.unwrap();
@@ -939,7 +939,7 @@ fn multiples_ingresos_abiertos_seleccion_y_cierre_parcial() {
     assert_eq!(calculo.minutos_permanencia, 150);
     assert_eq!(calculo.modalidad, Modalidad::TarifaUnica);
     assert_eq!(calculo.horas_cobradas, 0);
-    assert_eq!(calculo.total, 5000);
+    assert_eq!(calculo.total, 6000);
     let log_seleccion: String = conn
         .query_row(
             "SELECT detalle FROM log_auditoria WHERE accion = 'SELECCION_INGRESO_A_CERRAR' ORDER BY id DESC LIMIT 1",
@@ -953,13 +953,13 @@ fn multiples_ingresos_abiertos_seleccion_y_cierre_parcial() {
     // Confirmar solo cierra el segundo; el primero sigue abierto.
     let respuesta = confirmar(&mut conn, &reloj, &operador, &segundo.ingreso.id, true);
     let salida = respuesta.salida.unwrap();
-    assert_eq!(salida.total, 5000);
+    assert_eq!(salida.total, 6000);
     assert_eq!(salida.modalidad, Modalidad::TarifaUnica);
     let tiquete = respuesta.tiquete.unwrap();
     for texto in [
         "Horas cobradas: Tarifa única",
-        "Valor tarifa única: $ 5.000",
-        "Total a pagar: $ 5.000",
+        "Valor tarifa única: $ 6.000",
+        "Total a pagar: $ 6.000",
     ] {
         assert!(tiquete.contenido.contains(texto), "falta {texto}: {}", tiquete.contenido);
     }
@@ -1031,11 +1031,11 @@ fn matriz_calculos_punta_a_punta() {
     assert!(tiquete.contenido.contains("Total a pagar: $ 0"));
     assert!(tiquete.contenido.contains("Horas cobradas: 0"));
 
-    // CA-13: 2 minutos exactos -> primera hora / tarifa única.
-    let (salida, _) = flujo_cobro(&mut conn, &reloj, "EJE003", "VEHICULO", "A", 120);
+    // CA-13: 15 minutos exactos -> primera hora / tarifa única.
+    let (salida, _) = flujo_cobro(&mut conn, &reloj, "EJE003", "VEHICULO", "A", 900);
     assert_eq!((salida.horas_cobradas, salida.total), (1, 9400));
-    let (salida, tiquete) = flujo_cobro(&mut conn, &reloj, "EJE004", "MOTO", "B", 120);
-    assert_eq!((salida.horas_cobradas, salida.total), (0, 5000));
+    let (salida, tiquete) = flujo_cobro(&mut conn, &reloj, "EJE004", "MOTO", "B", 900);
+    assert_eq!((salida.horas_cobradas, salida.total), (0, 6000));
     assert!(tiquete.contenido.contains("Horas cobradas: Tarifa única"));
 
     // CA-08: 1 h 1 min -> 2 h.
@@ -1050,14 +1050,18 @@ fn matriz_calculos_punta_a_punta() {
     let (salida, _) = flujo_cobro(&mut conn, &reloj, "EJE007", "VEHICULO", "B", 135 * 60);
     assert_eq!((salida.horas_cobradas, salida.total), (3, 28200));
 
-    // CA-21: MOTO B 3 h 30 min -> tarifa única 5.000.
+    // CA-21: MOTO B 3 h 30 min -> tarifa única 6.000.
     let (salida, tiquete) = flujo_cobro(&mut conn, &reloj, "EJE008", "MOTO", "B", 210 * 60);
-    assert_eq!((salida.horas_cobradas, salida.total), (0, 5000));
+    assert_eq!((salida.horas_cobradas, salida.total), (0, 6000));
     assert_eq!(salida.permanencia_texto, "3 h 30 min");
     assert!(tiquete.contenido.contains("Tiempo de permanencia: 3 h 30 min"));
-    assert!(tiquete.contenido.contains("Valor tarifa única: $ 5.000"));
+    assert!(tiquete.contenido.contains("Valor tarifa única: $ 6.000"));
     assert!(tiquete.contenido.contains("Horas cobradas: Tarifa única"));
-    assert!(tiquete.contenido.contains("Total a pagar: $ 5.000"));
+    assert!(tiquete.contenido.contains("Total a pagar: $ 6.000"));
+
+    // MOTO B más de 12 h -> $12.000.
+    let (salida, _) = flujo_cobro(&mut conn, &reloj, "EJE010", "MOTO", "B", 13 * 3600);
+    assert_eq!((salida.horas_cobradas, salida.total), (0, 12000));
 
     // CA-22: MOTO A 61 min -> 2 h x 4.700 = 9.400.
     let (salida, _) = flujo_cobro(&mut conn, &reloj, "EJE009", "MOTO", "A", 61 * 60);
@@ -1078,7 +1082,7 @@ fn log_auditoria_consulta_completa_e_inmutabilidad() {
     tiquetes::marcar_tiquete_impreso(&mut conn, &reloj, &operador, &ingreso.tiquete.id).unwrap();
     reloj.avanzar_min(5);
     registrar(&mut conn, &reloj, &operador, "LOG123", "VEHICULO", "B");
-    reloj.avanzar_min(5);
+    reloj.avanzar_min(10);
     let preview = calcular(&mut conn, &reloj, &operador, "LOG123", Some(&ingreso.ingreso.id));
     let calculo = preview.calculo.unwrap();
     let no = confirmar(&mut conn, &reloj, &operador, &ingreso.ingreso.id, false);
@@ -1150,14 +1154,14 @@ fn escenario_reportes() -> (Connection, RelojFijo, String) {
 
     reloj.fijar("2026-12-30 10:00:00");
     let r2 = registrar(&mut conn, &reloj, &operador, "REP002", "MOTO", "B");
-    reloj.avanzar_min(30); // 10:30 -> tarifa única 5.000
+    reloj.avanzar_min(30); // 10:30 -> tarifa única 6.000
     confirmar(&mut conn, &reloj, &operador, &r2.ingreso.id, true);
 
     let _abierto1 = registrar(&mut conn, &reloj, &operador, "REP003", "MOTO", "A");
 
     reloj.fijar("2026-12-31 09:00:00");
     let r4 = registrar(&mut conn, &reloj, &operador, "REP004", "VEHICULO", "A");
-    reloj.avanzar_min(2); // 09:02 -> 1 h -> 9.400
+    reloj.avanzar_min(15); // 09:15 -> 1 h -> 9.400
     confirmar(&mut conn, &reloj, &operador, &r4.ingreso.id, true);
 
     let _abierto2 = registrar(&mut conn, &reloj, &operador, "REP005", "VEHICULO", "B");
@@ -1180,7 +1184,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     // CA-19: recaudo solo de salidas con pago confirmado.
     let recaudo = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, None, None)).unwrap();
     assert_eq!(recaudo.cantidad_salidas, 3);
-    assert_eq!(recaudo.total_recaudado, 33200);
+    assert_eq!(recaudo.total_recaudado, 34200);
     let placas: Vec<&str> = recaudo.salidas.iter().map(|s| s.placa.as_str()).collect();
     assert_eq!(placas, vec!["REP001", "REP002", "REP004"]);
     assert_eq!(recaudo.salidas[0].fecha_salida, "2026-12-30");
@@ -1191,20 +1195,20 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     assert_eq!(recaudo.salidas[0].usuario_correo, "operador@garita.local");
     assert_eq!(recaudo.salidas[0].usuario_cedula, "1010101010");
     assert_eq!(recaudo.salidas[1].modalidad, Modalidad::TarifaUnica);
-    assert_eq!((recaudo.salidas[1].horas_cobradas, recaudo.salidas[1].total), (0, 5000));
+    assert_eq!((recaudo.salidas[1].horas_cobradas, recaudo.salidas[1].total), (0, 6000));
     assert_eq!(recaudo.salidas[2].fecha_salida, "2026-12-31");
     assert_eq!(recaudo.salidas[2].total, 9400);
     assert!(recaudo.filtros.desde.is_none());
 
     // Filtros por fecha, parqueadero y tipo.
     let dia30 = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(Some("2026-12-30"), Some("2026-12-30"), None, None)).unwrap();
-    assert_eq!((dia30.cantidad_salidas, dia30.total_recaudado), (2, 23800));
+    assert_eq!((dia30.cantidad_salidas, dia30.total_recaudado), (2, 24800));
     assert_eq!(dia30.filtros.desde.as_deref(), Some("2026-12-30"));
     let parque_b = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, Some("B"), None)).unwrap();
-    assert_eq!((parque_b.cantidad_salidas, parque_b.total_recaudado), (1, 5000));
+    assert_eq!((parque_b.cantidad_salidas, parque_b.total_recaudado), (1, 6000));
     assert_eq!(parque_b.salidas[0].placa, "REP002");
     let motos = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, None, Some("MOTO"))).unwrap();
-    assert_eq!((motos.cantidad_salidas, motos.total_recaudado), (1, 5000));
+    assert_eq!((motos.cantidad_salidas, motos.total_recaudado), (1, 6000));
     let parque_a = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, Some("A"), None)).unwrap();
     assert_eq!((parque_a.cantidad_salidas, parque_a.total_recaudado), (2, 28200));
     let dia31 = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(Some("2026-12-31"), None, None, None)).unwrap();
@@ -1248,7 +1252,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     assert_eq!(rep3.usuario_ingreso_correo, "operador@garita.local");
     let rep2 = &vehiculos.vehiculos[1];
     assert_eq!(rep2.modalidad, Some(Modalidad::TarifaUnica));
-    assert_eq!(rep2.total, Some(5000));
+    assert_eq!(rep2.total, Some(6000));
 
     // Filtros del reporte de vehículos: por fecha de ingreso, parque y tipo.
     let solo30 = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, filtros(Some("2026-12-30"), Some("2026-12-30"), None, None)).unwrap();
@@ -1264,7 +1268,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
 
     // CA-17/RNF: el administrador también puede generar reportes.
     let admin_recaudo = reportes::generar_reporte_recaudo(&mut conn, &reloj, ADMIN, filtros(None, None, None, None)).unwrap();
-    assert_eq!(admin_recaudo.total_recaudado, 33200);
+    assert_eq!(admin_recaudo.total_recaudado, 34200);
 
     // Validaciones de filtros.
     let mala_fecha = error_de(reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(Some("30-12-2026"), None, None, None)));
@@ -1282,7 +1286,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     let logs = auditoria::consultar_log(&mut conn, &reloj, ADMIN).unwrap();
     let generados: Vec<&LogDto> = logs.iter().filter(|l| l.accion == "REPORTE_GENERADO").collect();
     assert!(!generados.is_empty());
-    assert!(generados.iter().any(|l| l.usuario_email == "operador@garita.local" && l.detalle.contains("Reporte de recaudo generado") && l.detalle.contains("total $ 33.200")));
+    assert!(generados.iter().any(|l| l.usuario_email == "operador@garita.local" && l.detalle.contains("Reporte de recaudo generado") && l.detalle.contains("total $ 34.200")));
     assert!(generados.iter().any(|l| l.usuario_email == "operador@garita.local" && l.detalle.contains("Reporte de vehículos generado") && l.detalle.contains("2 en patio")));
 }
 
@@ -1292,7 +1296,7 @@ fn exportacion_reportes_csv_y_log() {
 
     let antes = contar(&conn, "log_auditoria");
     let archivo = reportes::exportar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(Some("2026-12-30"), Some("2026-12-30"), None, None)).unwrap();
-    assert_eq!(archivo.nombre_archivo, "reporte_recaudo_20261231_090200.csv");
+    assert_eq!(archivo.nombre_archivo, "reporte_recaudo_20261231_091500.csv");
     assert_eq!(archivo.mime, "text/csv; charset=utf-8");
     assert_eq!(archivo.total_registros, 2);
     let lineas: Vec<&str> = archivo.contenido.lines().collect();
@@ -1310,7 +1314,7 @@ fn exportacion_reportes_csv_y_log() {
     let salida2: Vec<&str> = lineas[2].split(',').collect();
     assert_eq!(salida2[0].len(), 36, "salida_id debe ser UUID");
     assert!(salida2[1].starts_with("SAL-20261230-"), "{}", salida2[1]);
-    assert_eq!(&salida2[2..13], &["2026-12-30", "10:30:00", "REP002", "MOTO", "B", "TARIFA_UNICA", "0", "5000", "5000", "operador@garita.local", "1010101010"]);
+    assert_eq!(&salida2[2..13], &["2026-12-30", "10:30:00", "REP002", "MOTO", "B", "TARIFA_UNICA", "0", "6000", "6000", "operador@garita.local", "1010101010"]);
     // Exportar registra generación + exportación (CA-28).
     assert_eq!(contar(&conn, "log_auditoria"), antes + 2);
     let ultimos: Vec<String> = {
@@ -1319,11 +1323,11 @@ fn exportacion_reportes_csv_y_log() {
     };
     assert_eq!(ultimos, vec!["REPORTE_EXPORTADO", "REPORTE_GENERADO"]);
     let detalle_export: String = conn.query_row("SELECT detalle FROM log_auditoria ORDER BY id DESC LIMIT 1", [], |fila| fila.get(0)).unwrap();
-    assert!(detalle_export.contains("reporte_recaudo_20261231_090200.csv"));
+    assert!(detalle_export.contains("reporte_recaudo_20261231_091500.csv"));
     assert!(detalle_export.contains("2 registro(s)"));
 
     let vehiculos = reportes::exportar_reporte_vehiculos(&mut conn, &reloj, &operador, filtros(None, None, None, None)).unwrap();
-    assert_eq!(vehiculos.nombre_archivo, "reporte_vehiculos_20261231_090200.csv");
+    assert_eq!(vehiculos.nombre_archivo, "reporte_vehiculos_20261231_091500.csv");
     assert_eq!(vehiculos.total_registros, 5);
     let lineas: Vec<&str> = vehiculos.contenido.lines().collect();
     assert_eq!(lineas.len(), 6, "encabezado + 5 vehículos");
@@ -1348,7 +1352,7 @@ fn exportacion_reportes_csv_y_log() {
     let logs = auditoria::consultar_log(&mut conn, &reloj, ADMIN).unwrap();
     assert_eq!(logs[0].accion, "CONSULTA_LOG");
     assert_eq!(
-        logs.iter().filter(|l| l.accion == "REPORTE_EXPORTADO" && l.detalle.contains("reporte_vehiculos_20261231_090200.csv")).count(),
+        logs.iter().filter(|l| l.accion == "REPORTE_EXPORTADO" && l.detalle.contains("reporte_vehiculos_20261231_091500.csv")).count(),
         1
     );
 }
@@ -1455,13 +1459,13 @@ fn triggers_rechazan_calculos_invalidos() {
     )
     .unwrap();
 
-    // 1 minuto no puede cobrar.
+    // 14 minutos no puede cobrar.
     let error = insertar_salida_cruda(
         &conn, "01900000-0000-7000-8000-000000000061", "SAL-20261230-00000001", RAW_ING_1,
-        "2026-12-30 08:01:00", "HORA_FRACCION", 9400, 60, 1, 1, 9400,
+        "2026-12-30 08:14:00", "HORA_FRACCION", 9400, 840, 14, 1, 9400,
     )
     .unwrap_err();
-    assert!(error.to_string().contains("Permanencia menor a 2 minutos"));
+    assert!(error.to_string().contains("Permanencia menor a 15 minutos"));
 
     // 61 minutos debe cobrar 2 horas.
     let error = insertar_salida_cruda(
@@ -1474,7 +1478,7 @@ fn triggers_rechazan_calculos_invalidos() {
     // MOTO B con modalidad/tarifa equivocada (no coincide con la vigente).
     let error = insertar_salida_cruda(
         &conn, "01900000-0000-7000-8000-000000000063", "SAL-20261230-00000003", RAW_ING_2,
-        "2026-12-30 08:02:00", "HORA_FRACCION", 4700, 120, 2, 1, 4700,
+        "2026-12-30 08:15:00", "HORA_FRACCION", 9400, 900, 15, 1, 9400,
     )
     .unwrap_err();
     assert!(error.to_string().contains("La modalidad o tarifa no coincide con la vigente"));
@@ -1482,7 +1486,7 @@ fn triggers_rechazan_calculos_invalidos() {
     // Salida anterior al ingreso.
     let error = insertar_salida_cruda(
         &conn, "01900000-0000-7000-8000-000000000064", "SAL-20261230-00000004", RAW_ING_2,
-        "2026-12-30 07:59:00", "TARIFA_UNICA", 5000, 0, 0, 0, 5000,
+        "2026-12-30 07:59:00", "TARIFA_UNICA", 6000, 0, 0, 0, 6000,
     )
     .unwrap_err();
     assert!(error.to_string().contains("La salida no puede ser anterior al ingreso"));
@@ -1490,7 +1494,7 @@ fn triggers_rechazan_calculos_invalidos() {
     // Con los datos correctos sí se inserta.
     insertar_salida_cruda(
         &conn, RAW_SAL_2, "SAL-20261230-00000005", RAW_ING_2,
-        "2026-12-30 11:30:00", "TARIFA_UNICA", 5000, 12600, 210, 0, 5000,
+        "2026-12-30 11:30:00", "TARIFA_UNICA", 6000, 12600, 210, 0, 6000,
     )
     .unwrap();
     let (horas, total): (i64, i64) = conn
@@ -1500,7 +1504,7 @@ fn triggers_rechazan_calculos_invalidos() {
             |fila| Ok((fila.get(0)?, fila.get(1)?)),
         )
         .unwrap();
-    assert_eq!((horas, total), (0, 5000));
+    assert_eq!((horas, total), (0, 6000));
 
     // El tiquete debe llevar el código de su ingreso o salida.
     let error = conn
@@ -1636,4 +1640,28 @@ fn registro_directo_de_operador_valida_y_evita_duplicados() {
     assert_eq!(ingreso.ingreso.registrado_por.nombre_completo, "María Fernanda Gómez");
     assert_eq!(ingreso.ingreso.registrado_por.tipo_documento, "PAS");
     assert!(ingreso.tiquete.contenido.contains("María Fernanda Gómez - Pasaporte AB-12345"));
+}
+
+#[test]
+fn vista_logs_lista_todos_con_fecha_accion_quien_y_donde() {
+    let (mut conn, reloj) = entorno();
+    let operador = crear_operador(&mut conn, &reloj);
+    reloj.fijar("2026-12-30 10:00:00");
+    registrar(&mut conn, &reloj, &operador, "LOG999", "VEHICULO", "A");
+
+    let logs = auditoria::listar_logs(&mut conn, &reloj, &operador).unwrap();
+    assert_eq!(logs.first().unwrap().accion, "CONSULTA_LOG");
+    assert_eq!(logs.first().unwrap().usuario_cedula, "1010101010");
+    assert_eq!(logs.first().unwrap().ubicacion, "Logs");
+    let ingreso = logs
+        .iter()
+        .find(|l| l.accion == "INGRESO_REGISTRADO" && l.detalle.contains("LOG999"))
+        .unwrap();
+    assert_eq!(ingreso.fecha_hora, "2026-12-30 10:00:00");
+    assert_eq!(ingreso.usuario_id, operador);
+    assert_eq!(ingreso.usuario_nombre, "Usuario 1010101010");
+    assert_eq!(ingreso.usuario_tipo_documento, "CC");
+    assert_eq!(ingreso.usuario_cedula, "1010101010");
+    assert_eq!(ingreso.ubicacion, "Entrada · Parqueadero A");
+    assert!(ingreso.detalle.contains("placa LOG999"));
 }

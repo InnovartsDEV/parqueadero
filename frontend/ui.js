@@ -9,14 +9,54 @@
   const hasBackend = Boolean(tauri && tauri.core && typeof tauri.core.invoke === 'function');
   const ACTOR_KEY = 'garita.actor_id';
 
-  const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas'];
+  const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas', 'logs'];
   const TITLES = {
     registro: 'Registro · Garita',
     entrada: 'Entrada · Garita',
     patio: 'En patio · Garita',
     salida: 'Cobro y salida · Garita',
     historial: 'Historial del día · Garita',
-    tarifas: 'Tarifas · Garita'
+    tarifas: 'Tarifas · Garita',
+    logs: 'Logs · Garita'
+  };
+
+  const LOG_ACTION_LABELS = {
+    INGRESO_REGISTRADO: 'Ingreso registrado',
+    ALERTA_INGRESO_ABIERTO: 'Alerta de ingreso abierto',
+    TIQUETE_INGRESO_IMPRESO: 'Tiquete de ingreso impreso',
+    SELECCION_INGRESO_A_CERRAR: 'Ingreso seleccionado para salida',
+    CONFIRMACION_PAGO: 'Pago confirmado',
+    PAGO_NO_RECIBIDO: 'Pago no recibido',
+    SALIDA_REGISTRADA: 'Salida registrada',
+    TIQUETE_SALIDA_IMPRESO: 'Tiquete de salida impreso',
+    USUARIO_CREADO: 'Operador / usuario creado',
+    USUARIO_EDITADO: 'Usuario editado',
+    USUARIO_INACTIVADO: 'Usuario inactivado',
+    USUARIO_REACTIVADO: 'Usuario reactivado',
+    PARAMETRO_MODIFICADO: 'Tarifa modificada',
+    CONSULTA_LOG: 'Consulta de logs',
+    REPORTE_GENERADO: 'Reporte generado',
+    REPORTE_EXPORTADO: 'Reporte exportado'
+  };
+
+  const RECEIPT_BUSINESS = {
+    name: 'PARQUEADERO LA 33',
+    address: 'CLL 33 # 10B - 34 LA MATUNA CENTRO',
+    nit: '1235044360-1',
+    phone: '6516685',
+    schedule: 'LUNES A DOMINGO 6 AM - 10 PM',
+    footer: 'Web And Net S.A.S - Cartagena - Telefono: 605 6549711'
+  };
+
+  const RECEIPT_RATES = {
+    A: {
+      VEHICULO: '$9.400 (hora o fracción, IVA incluido)',
+      MOTO: '$4.700 (hora o fracción, IVA incluido)'
+    },
+    B: {
+      VEHICULO: '$9.400 (hora o fracción, IVA incluido)',
+      MOTO: '$6.000 (1 a 12 h) / $12.000 (más de 12 h)'
+    }
   };
 
   const TIPOS_DOCUMENTO_FALLBACK = [
@@ -48,6 +88,8 @@
     patioVehiculos: [],
     patioQuery: '',
     patioSort: 'reciente',
+    logs: [],
+    logsQuery: '',
     ticket: null,
     booting: true
   };
@@ -113,6 +155,135 @@
     const date = parseBd(text);
     if (!date) return String(text || '—');
     return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()} ${formatClock(date, { seconds: true })}`;
+  }
+
+  function fmtReceiptDate(text) {
+    const date = parseBd(text);
+    if (!date) return '—';
+    return `${pad2(date.getDate())}-${pad2(date.getMonth() + 1)}-${String(date.getFullYear()).slice(-2)}`;
+  }
+
+  function fmtReceiptTime(text) {
+    const date = parseBd(text);
+    if (!date) return '—';
+    const hours24 = date.getHours();
+    const suffix = hours24 >= 12 ? 'p. m.' : 'a. m.';
+    const hours12 = hours24 % 12 || 12;
+    return `${pad2(hours12)}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())} ${suffix}`;
+  }
+
+  function receiptQrSvg(seed, label) {
+    const size = 25;
+    let hash = 2166136261;
+    const text = String(seed || 'GARITA');
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    const nextBit = () => {
+      hash ^= hash << 13;
+      hash ^= hash >>> 17;
+      hash ^= hash << 5;
+      hash >>>= 0;
+      return hash & 1;
+    };
+    const finderOrigins = [[2, 2], [16, 2], [2, 16]];
+    const inFinderZone = (x, y) => finderOrigins.some(([ox, oy]) => x >= ox - 1 && x <= ox + 7 && y >= oy - 1 && y <= oy + 7);
+    const finderModule = (x, y) => {
+      for (const [ox, oy] of finderOrigins) {
+        const dx = x - ox;
+        const dy = y - oy;
+        if (dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6) {
+          if (dx === 0 || dy === 0 || dx === 6 || dy === 6) return 1;
+          if (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4) return 1;
+          return 0;
+        }
+      }
+      return 0;
+    };
+    const cells = [];
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const finder = finderModule(x, y);
+        if (inFinderZone(x, y)) {
+          if (finder) cells.push(`M${x} ${y}h1v1h-1z`);
+          continue;
+        }
+        if ((x === 6 && y % 2 === 0) || (y === 6 && x % 2 === 0)) {
+          cells.push(`M${x} ${y}h1v1h-1z`);
+          continue;
+        }
+        if (nextBit()) cells.push(`M${x} ${y}h1v1h-1z`);
+      }
+    }
+    return `<svg class="rs-qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="Código QR del tiquete">
+      <rect width="${size}" height="${size}" fill="#fff"/>
+      <path d="${cells.join('')}" fill="#000"/>
+      <rect x="8.5" y="9.5" width="8" height="6" rx="0.6" fill="#fff"/>
+      <text x="12.5" y="13.8" text-anchor="middle" font-family="Arial, sans-serif" font-size="2.4" font-weight="700" fill="#000">${escapeHtml(label || '')}</text>
+    </svg>`;
+  }
+
+  function buildReceiptHtml({ tipo, datos, tiquete }) {
+    if (!datos) return '';
+    const esSalida = tipo === 'SALIDA';
+    const fechaHora = esSalida ? datos.salida_en : datos.ingreso_en;
+    const codigo = (tiquete && tiquete.codigo) || datos.codigo || '';
+    const placa = String(datos.placa || '').toUpperCase();
+    const parque = datos.parqueadero || 'A';
+    const tipoVehiculo = datos.tipo_vehiculo === 'MOTO' ? 'Motocicleta' : 'Automóvil';
+    const tarifas = RECEIPT_RATES[parque] || RECEIPT_RATES.A;
+    const operador = datos.registrado_por && datos.registrado_por.nombre_completo
+      ? datos.registrado_por.nombre_completo
+      : actorName(state.actor);
+    const qrLabel = fmtReceiptDate(fechaHora).slice(0, 5);
+    const salidaExtra = esSalida
+      ? `<div class="rs-rule"></div>
+        <div class="rs-row"><span class="rs-strong">SALIDA DE VEHICULO</span></div>
+        <div class="rs-row"><span>FECHA SALIDA:</span><span>${escapeHtml(fmtReceiptDate(datos.salida_en))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(datos.salida_en))}</span></div>
+        <div class="rs-row"><span>PERMANENCIA:</span><span>${escapeHtml(datos.permanencia_texto || '')}</span></div>
+        <div class="rs-row"><span>HORAS COBRADAS:</span><span>${escapeHtml(datos.modalidad === 'TARIFA_UNICA' ? 'Tarifa única' : String(datos.horas_cobradas ?? 0))}</span></div>
+        <div class="rs-total"><span>TOTAL A PAGAR:</span><span>${escapeHtml(fmtPesos(datos.total || 0))}</span></div>`
+      : '';
+    return `<article class="receipt-sheet">
+      <header class="rs-head">
+        <div class="rs-brand">${escapeHtml(RECEIPT_BUSINESS.name)}</div>
+        <div>${escapeHtml(RECEIPT_BUSINESS.address)}</div>
+        <div class="rs-row rs-row--split"><span>NIT: ${escapeHtml(RECEIPT_BUSINESS.nit)}</span><span>Telefono(s): ${escapeHtml(RECEIPT_BUSINESS.phone)}</span></div>
+      </header>
+      <div class="rs-rule"></div>
+      <div class="rs-title">${esSalida ? 'SALIDA DE VEHICULO' : 'ENTRADA DE VEHICULO'}</div>
+      <div class="rs-row rs-row--fecha"><span>FECHA:</span><span>${escapeHtml(fmtReceiptDate(fechaHora))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(fechaHora))}</span></div>
+      <div class="rs-row rs-row--plate"><span>IDENTIFICACION: PLACA</span><strong>${escapeHtml(placa)}</strong></div>
+      <div class="rs-row"><span>ESTADO: SEGUN REGISTRO CCTV</span></div>
+      <div class="rs-row"><span>TIPO: ${escapeHtml(tipoVehiculo)}</span></div>
+      <div class="rs-rule rs-rule--double"></div>
+      <div class="rs-row rs-row--split"><span>TURNO: Sistema</span><span>PARQUEADERO: ${escapeHtml(parque)}</span></div>
+      <div class="rs-rule rs-rule--double"></div>
+      <div class="rs-rates-grid">
+        <div>
+          <div class="rs-strong">VLR SERVICIO HORA O FRACCION:</div>
+          <div>AUTOMOVIL: ${escapeHtml(tarifas.VEHICULO)}</div>
+          <div>MOTOCICLETA: ${escapeHtml(tarifas.MOTO)}</div>
+          <div class="rs-schedule">Horarios:<br>${escapeHtml(RECEIPT_BUSINESS.schedule)}</div>
+        </div>
+        <div class="rs-qr-wrap">${receiptQrSvg(placa + codigo, qrLabel)}</div>
+      </div>
+      ${salidaExtra}
+      <div class="rs-rule rs-rule--text">============ INFORMACION AL USUARIO ============</div>
+      <div class="rs-legal">
+        <div>El Parqueadero NO SE HACE RESPONSABLE POR:</div>
+        <div>-Vehículos de cuya entrada no exista constancia.</div>
+        <div>-Objetos que no son componentes integrales del vehículo dejados dentro del mismo.</div>
+        <div>-Reclamos efectuados después del retiro del vehículo.</div>
+        <div>-Accidentes causados por usuarios dentro del parqueadero y daños a terceros.</div>
+        <div>-Daños por casos fortuitos o accidentes provocados por fenómenos naturales o causas de fuerza mayor ajenas al parqueadero.</div>
+      </div>
+      <footer class="rs-footer">
+        <div>${escapeHtml(RECEIPT_BUSINESS.footer)}</div>
+        <div>Atendido por: ${escapeHtml(operador)}${codigo ? ` · ${escapeHtml(codigo)}` : ''}</div>
+      </footer>
+    </article>`;
   }
 
   function fmtDuration(seconds) {
@@ -438,14 +609,24 @@
     });
   }
 
-  function openTicket(tiquete, { title, meta, allowMark = true } = {}) {
+  function openTicket(tiquete, { title, meta, allowMark = true, tipo = 'INGRESO', datos = null } = {}) {
     const dialog = $('#receiptDialog');
     if (!dialog) return;
     state.ticket = { tiquete, meta: meta || '', allowMark: allowMark && tiquete.estado === 'PENDIENTE' };
     $('#receiptTitle').textContent = title || 'Tiquete';
     $('#receiptMeta').textContent = `${meta || ''}${tiquete.estado === 'IMPRESO' ? ' · Impreso' : ' · Pendiente de impresión'}`;
-    $('#ticketText').textContent = tiquete.contenido || '';
-    $('#printArea').textContent = tiquete.contenido || '';
+    const preview = $('#ticketText');
+    const printArea = $('#printArea');
+    const html = buildReceiptHtml({ tipo, datos, tiquete });
+    if (html) {
+      preview.classList.add('ticket-text--sheet');
+      preview.innerHTML = html;
+      printArea.innerHTML = html;
+    } else {
+      preview.classList.remove('ticket-text--sheet');
+      preview.textContent = tiquete.contenido || '';
+      printArea.textContent = tiquete.contenido || '';
+    }
     $('#receiptMark').hidden = !state.ticket.allowMark;
     $('#receiptPrint').hidden = !allowMark;
     if (!dialog.open) dialog.showModal();
@@ -457,7 +638,9 @@
     state.ticket = null;
     $('#receiptTitle').textContent = title;
     $('#receiptMeta').textContent = meta;
-    $('#ticketText').textContent = text;
+    const preview = $('#ticketText');
+    preview.classList.remove('ticket-text--sheet');
+    preview.textContent = text;
     $('#printArea').textContent = text;
     $('#receiptMark').hidden = true;
     $('#receiptPrint').hidden = true;
@@ -651,6 +834,7 @@
     renderRatesSummary();
     updateEntryRates();
     if (currentView === 'tarifas' && !state.booting) loadRates();
+    if (currentView === 'logs' && !state.booting) loadLogs();
   }
 
   async function loadTiposDocumento() {
@@ -849,9 +1033,10 @@
 
   function rateText(parametro) {
     if (!parametro) return 'Tarifa vigente';
-    return parametro.modalidad === 'TARIFA_UNICA'
-      ? `${fmtPesos(parametro.valor)} única`
-      : `${fmtPesos(parametro.valor)}/h`;
+    if (parametro.modalidad === 'TARIFA_UNICA') {
+      return `${fmtPesos(parametro.valor)} única · ${fmtPesos(parametro.valor * 2)} +12 h`;
+    }
+    return `${fmtPesos(parametro.valor)}/h`;
   }
 
   function updateEntryRates() {
@@ -1156,7 +1341,9 @@
         openTicket(response.tiquete, {
           title: 'Tiquete de ingreso',
           meta: `${displayPlate(ingreso.placa)} · Parqueadero ${ingreso.parqueadero} · ${ingreso.codigo}`,
-          allowMark: true
+          allowMark: true,
+          tipo: 'INGRESO',
+          datos: ingreso
         });
         $('#entryPlate').value = '';
         $('#entryPlateConfirm').value = '';
@@ -1364,9 +1551,9 @@
     $('#exitRate').textContent = `${fmtPesos(calculo.valor_tarifa)}${calculo.modalidad === 'HORA_FRACCION' ? '/h' : ''}`;
     $('#exitRateSub').textContent = `${tipoLabel(calculo.ingreso.tipo_vehiculo)} · ${modalidadLabel(calculo.modalidad)}`;
     if (!calculo.cobra) {
-      $('#exitBillable').textContent = 'No cobra (menos de 2 min)';
+      $('#exitBillable').textContent = 'No cobra (menos de 15 min)';
     } else if (calculo.modalidad === 'TARIFA_UNICA') {
-      $('#exitBillable').textContent = 'Tarifa única';
+      $('#exitBillable').textContent = calculo.total > calculo.valor_tarifa ? 'Tarifa única (+12 h)' : 'Tarifa única';
     } else {
       $('#exitBillable').textContent = `${calculo.horas_cobradas} h`;
     }
@@ -1503,7 +1690,9 @@
         openTicket(response.tiquete, {
           title: 'Tiquete de salida',
           meta: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`,
-          allowMark: true
+          allowMark: true,
+          tipo: 'SALIDA',
+          datos: response.salida
         });
       }
       await refreshCounts();
@@ -1811,6 +2000,147 @@
   }
 
   /* ========================================================================
+     Logs (vista 06)
+     ======================================================================== */
+
+  function logActionLabel(accion) {
+    return LOG_ACTION_LABELS[accion] || String(accion || 'Acción').replace(/_/g, ' ').toLowerCase();
+  }
+
+  function logWho(log) {
+    const name = log.usuario_nombre || log.usuario_email || 'Usuario';
+    const tipo = log.usuario_tipo_documento ? tipoDocumentoLabel(log.usuario_tipo_documento) : '';
+    const doc = [tipo, fmtDoc(log.usuario_cedula)].filter(Boolean).join(' ');
+    return { name, doc };
+  }
+
+  function logWhen(fechaHora) {
+    const date = parseBd(fechaHora);
+    if (!date) return { date: String(fechaHora || '—'), time: '' };
+    return {
+      date: `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`,
+      time: `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
+    };
+  }
+
+  function filteredLogs() {
+    const query = state.logsQuery.trim().toLowerCase();
+    if (!query) return state.logs;
+    return state.logs.filter((log) => {
+      const who = logWho(log);
+      const haystack = [
+        logWhen(log.fecha_hora).date,
+        logWhen(log.fecha_hora).time,
+        logActionLabel(log.accion),
+        log.accion,
+        log.detalle,
+        log.ubicacion,
+        who.name,
+        who.doc
+      ].join(' ').toLowerCase();
+      return haystack.includes(query);
+    });
+  }
+
+  function renderLogs() {
+    const body = $('#logsBody');
+    const cards = $('#logsCards');
+    const foot = $('#logsFoot');
+    if (!body) return;
+    if (!state.actor) {
+      body.innerHTML = '<tr class="log-row"><td colspan="4">Registra un operador en Registro para consultar los logs.</td></tr>';
+      if (cards) cards.innerHTML = '';
+      if (foot) foot.innerHTML = '<span>0 registros</span><span>Sin operador activo.</span>';
+      return;
+    }
+    const rows = filteredLogs();
+    if (!rows.length) {
+      const message = state.logs.length
+        ? 'No hay logs que coincidan con la búsqueda.'
+        : 'Todavía no hay logs registrados.';
+      body.innerHTML = `<tr class="log-row"><td colspan="4">${escapeHtml(message)}</td></tr>`;
+      if (cards) cards.innerHTML = `<p class="logs-empty">${escapeHtml(message)}</p>`;
+      if (foot) foot.innerHTML = `<span>0 registro${state.logs.length ? 's' : ''}</span><span>${state.logs.length ? 'Ajusta la búsqueda.' : 'Las acciones aparecerán aquí.'}</span>`;
+      return;
+    }
+
+    body.innerHTML = rows.map((log) => {
+      const when = logWhen(log.fecha_hora);
+      const who = logWho(log);
+      return `<tr class="log-row">
+        <td><span class="log-date">${escapeHtml(when.date)}</span><span class="log-time">${escapeHtml(when.time)}</span></td>
+        <td>
+          <span class="log-action">
+            <span class="log-action__label">${escapeHtml(logActionLabel(log.accion))}</span>
+            <span class="log-action__detail">${escapeHtml(log.detalle || '')}</span>
+          </span>
+        </td>
+        <td>
+          <span class="log-who">
+            <strong>${escapeHtml(who.name)}</strong>
+            <span>${escapeHtml(who.doc || log.usuario_email || log.usuario_id)}</span>
+          </span>
+        </td>
+        <td><span class="log-location">${escapeHtml(log.ubicacion || 'Sistema')}</span></td>
+      </tr>`;
+    }).join('');
+
+    if (cards) {
+      cards.innerHTML = rows.map((log) => {
+        const when = logWhen(log.fecha_hora);
+        const who = logWho(log);
+        return `<div class="history-card log-card">
+          <div class="log-card__top">
+            <span class="log-action__label">${escapeHtml(logActionLabel(log.accion))}</span>
+            <span class="log-card__when">${escapeHtml(when.date)} · ${escapeHtml(when.time)}</span>
+          </div>
+          <span class="log-action__detail">${escapeHtml(log.detalle || '')}</span>
+          <div class="log-card__top">
+            <span class="log-card__who"><strong>${escapeHtml(who.name)}</strong>${who.doc ? ` · ${escapeHtml(who.doc)}` : ''}</span>
+            <span class="log-location">${escapeHtml(log.ubicacion || 'Sistema')}</span>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    if (foot) {
+      foot.innerHTML = `<span>${rows.length} registro${rows.length === 1 ? '' : 's'}${rows.length !== state.logs.length ? ` de ${state.logs.length}` : ''}</span><span>Cada consulta a esta vista también queda registrada.</span>`;
+    }
+  }
+
+  async function loadLogs() {
+    if (!hasBackend) return;
+    if (!state.actor) {
+      renderLogs();
+      return;
+    }
+    const button = $('#refreshLogs');
+    if (button) button.disabled = true;
+    try {
+      state.logs = await call('listar_logs', { actor_id: state.actor.id });
+      renderLogs();
+    } catch (error) {
+      const body = $('#logsBody');
+      if (body) body.innerHTML = `<tr class="log-row"><td colspan="4">${escapeHtml(errorMessage(error))}</td></tr>`;
+      showToast(errorMessage(error), 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function initLogs() {
+    const search = $('#logsSearch');
+    if (search) {
+      search.addEventListener('input', () => {
+        state.logsQuery = search.value;
+        renderLogs();
+      });
+    }
+    const refresh = $('#refreshLogs');
+    if (refresh) refresh.addEventListener('click', () => loadLogs());
+  }
+
+  /* ========================================================================
      Refresco global y arranque
      ======================================================================== */
 
@@ -1862,6 +2192,8 @@
       loadHistory();
     } else if (view === 'tarifas') {
       loadRates();
+    } else if (view === 'logs') {
+      loadLogs();
     }
   }
 
@@ -1880,6 +2212,7 @@
     initExit();
     initHistory();
     initRatesForm();
+    initLogs();
 
     const initial = viewFromHash();
     showView(initial || 'registro', { focus: false, writeHash: !initial });

@@ -196,6 +196,12 @@ pub fn consultar_log(state: State<'_, BackendState>, actor_id: String) -> Result
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn listar_logs(state: State<'_, BackendState>, actor_id: String) -> Result<Vec<LogDto>, AppError> {
+    let mut conn = conexion(&state)?;
+    auditoria::listar_logs(&mut conn, state.reloj.as_ref(), &actor_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn generar_reporte_recaudo(
     state: State<'_, BackendState>,
     actor_id: String,

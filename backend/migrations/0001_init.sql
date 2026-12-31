@@ -359,4 +359,4 @@ INSERT INTO tarifas (parqueadero, tipo_vehiculo, modalidad, valor, actualizado_p
   ('A', 'VEHICULO', 'HORA_FRACCION', 9400, NULL, '2000-01-01 00:00:00'),
   ('A', 'MOTO',     'HORA_FRACCION', 4700, NULL, '2000-01-01 00:00:00'),
   ('B', 'VEHICULO', 'HORA_FRACCION', 9400, NULL, '2000-01-01 00:00:00'),
-  ('B', 'MOTO',     'TARIFA_UNICA',  5000, NULL, '2000-01-01 00:00:00');
+  ('B', 'MOTO',     'TARIFA_UNICA',  6000, NULL, '2000-01-01 00:00:00');

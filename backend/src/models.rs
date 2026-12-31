@@ -357,10 +357,13 @@ pub struct SalidaConfirmacionRespuesta {
 pub struct LogDto {
     pub id: String,
     pub usuario_id: String,
+    pub usuario_nombre: String,
+    pub usuario_tipo_documento: String,
     pub usuario_email: String,
     pub usuario_cedula: String,
     pub fecha_hora: String,
     pub accion: String,
+    pub ubicacion: String,
     pub detalle: String,
 }
 
