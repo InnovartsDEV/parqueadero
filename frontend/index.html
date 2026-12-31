@@ -99,7 +99,7 @@
       </nav>
 
       <div class="side-status" aria-label="Estado del turno">
-        <p class="side-status__kicker"><span class="pulse-dot" aria-hidden="true"></span><span id="sidebarActor">Sin operador</span></p>
+        <p class="side-status__kicker"><span class="pulse-dot" aria-hidden="true"></span><span id="sidebarActor">Turno sin iniciar</span></p>
         <strong class="side-status__time" data-current-time>3:18:00 PM</strong>
         <span class="side-status__date" data-current-date>Miércoles 30 de diciembre</span>
       </div>
@@ -191,7 +191,7 @@
           <aside class="operator-card" aria-label="Vista previa del operador del turno">
             <p class="operator-card__kicker"><span class="operator-card__tag" aria-hidden="true">00</span> Operador del turno</p>
             <span class="operator-card__avatar" aria-hidden="true"><svg class="ico"><use href="#i-user"></use></svg></span>
-            <p class="operator-card__name" id="operatorCardName">Sin operador</p>
+            <p class="operator-card__name" id="operatorCardName">Pendiente de registro</p>
             <p class="operator-card__doc" id="operatorCardDoc">—</p>
             <div class="operator-card__rule" aria-hidden="true"></div>
             <p class="operator-card__note">Este operador queda asociado a las entradas y salidas que se registren durante el turno.</p>
@@ -233,12 +233,8 @@
               </legend>
 
               <div class="field">
-                <label for="entryActorSelect">Operador seleccionado</label>
-                <div class="select-wrap">
-                  <select id="entryActorSelect" name="entryActorSelect"></select>
-                  <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
-                </div>
-                <p class="field__hint" id="entryActorInfo">Sin operador seleccionado.</p>
+                <span class="label">Operador del turno</span>
+                <p class="operator-turn" id="entryActorInfo"></p>
               </div>
             </fieldset>
 
@@ -291,13 +287,13 @@
               <div class="plate-fields">
                 <div class="field">
                   <label for="entryPlate">Placa</label>
-                  <input class="input input--plate" id="entryPlate" name="entryPlate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" value="MZO714" placeholder="ABC 123" aria-describedby="entryPlateHint">
+                  <input class="input input--plate" id="entryPlate" name="entryPlate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123" aria-describedby="entryPlateHint">
                   <p class="field__hint" id="entryPlateHint">Sin espacios. Letras y números.</p>
                 </div>
                 <div class="field">
                   <label for="entryPlateConfirm">Confirmar placa</label>
-                  <input class="input input--plate" id="entryPlateConfirm" name="entryPlateConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" value="MZO714" placeholder="ABC 123" aria-describedby="entryPlateConfirmHint">
-                  <p class="field__hint is-ok" id="entryPlateConfirmHint" role="status">Las placas coinciden.</p>
+                  <input class="input input--plate" id="entryPlateConfirm" name="entryPlateConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123" aria-describedby="entryPlateConfirmHint">
+                  <p class="field__hint" id="entryPlateConfirmHint" role="status">Escribe la placa dos veces.</p>
                 </div>
               </div>
             </fieldset>
@@ -393,12 +389,8 @@
             <form id="checkoutForm" class="checkout-form" novalidate>
               <div class="exit-operator">
                 <div class="field">
-                  <label for="exitActorSelect">Registra la salida</label>
-                  <div class="select-wrap">
-                    <select id="exitActorSelect" name="exitActorSelect"></select>
-                    <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
-                  </div>
-                  <p class="field__hint" id="exitActorInfo">Sin operador seleccionado.</p>
+                  <span class="label">Registra la salida</span>
+                  <p class="operator-turn" id="exitActorInfo"></p>
                 </div>
               </div>
 
@@ -772,7 +764,7 @@
     <div class="modal__card receipt" role="document">
       <div class="receipt__head">
         <div>
-          <p class="modal__eyebrow">Garita · Tiquete</p>
+          <p class="modal__eyebrow">Parqueadero Parque La Marina · Tiquete</p>
           <h2 id="receiptTitle">Tiquete</h2>
         </div>
         <button type="button" class="iconbtn" data-close-receipt aria-label="Cerrar tiquete">

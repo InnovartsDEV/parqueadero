@@ -7,8 +7,6 @@
 
   const tauri = window.__TAURI__;
   const hasBackend = Boolean(tauri && tauri.core && typeof tauri.core.invoke === 'function');
-  const ACTOR_KEY = 'garita.actor_id';
-
   const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas', 'logs'];
   const TITLES = {
     registro: 'Registro · Garita',
@@ -42,8 +40,8 @@
   };
 
   const RECEIPT_BUSINESS = {
-    name: 'PARQUEADERO LA 33',
-    address: 'CLL 33 # 10B - 34 LA MATUNA CENTRO',
+    name: 'Parqueadero Parque La Marina',
+    address: 'Cl. 30, Cartagena de Indias, Bolívar',
     nit: '1235044360-1',
     phone: '6516685',
     schedule: 'LUNES A DOMINGO 6 AM - 10 PM',
@@ -342,7 +340,7 @@
   }
 
   function actorName(actor) {
-    if (!actor) return 'Sin operador';
+    if (!actor) return '—';
     return actor.nombre_completo || actor.email || 'Operador';
   }
 
@@ -417,6 +415,10 @@
 
   function showView(name, { focus = false, writeHash = false } = {}) {
     if (!name) name = 'registro';
+    if (!state.actor && name !== 'registro') {
+      name = 'registro';
+      writeHash = true;
+    }
     if ((name === 'tarifas' || name === 'logs') && !isAdminActor()) {
       name = state.actor ? 'entrada' : 'registro';
       writeHash = true;
@@ -461,6 +463,15 @@
       if (!next) return;
       const changed = next !== currentView;
       showView(next, { focus: changed });
+    });
+
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest('a[data-view-link]');
+      if (!link) return;
+      if (!state.actor && link.dataset.viewLink !== 'registro') {
+        event.preventDefault();
+        showToast('Registra el operador del turno para continuar.', 'warning');
+      }
     });
 
     openSidebarButton.addEventListener('click', () => {
@@ -752,35 +763,39 @@
 
   function updateActorInfo() {
     const hint = $('#actorHint');
+    const infoText = state.actor
+      ? `${actorName(state.actor)} · ${perfilLabel(state.actor.perfil)} · ${actorDocLabel(state.actor)}`
+      : '';
+
     if (hint) {
       hint.textContent = state.actor
         ? `Operador activo en la sesión: ${actorName(state.actor)}.`
         : 'El operador queda activo en esta sesión y asociado a las entradas y salidas que registres.';
     }
 
-    const entrySelect = $('#entryActorSelect');
     const entryInfo = $('#entryActorInfo');
-    const exitSelect = $('#exitActorSelect');
-    const exitInfo = $('#exitActorInfo');
-    const infoText = state.actor
-      ? `${perfilLabel(state.actor.perfil)} · ${actorDocLabel(state.actor)}`
-      : 'Sin operador seleccionado.';
-
-    if (entrySelect && entryInfo) {
-      const actor = state.actor || state.actores.find((item) => item.id === entrySelect.value);
-      entryInfo.textContent = actor
-        ? `${perfilLabel(actor.perfil)} · ${actorDocLabel(actor)}`
-        : 'Sin operador seleccionado.';
+    if (entryInfo) {
+      entryInfo.textContent = infoText;
+      entryInfo.hidden = !state.actor;
     }
-    if (exitSelect && exitInfo) {
+    const exitInfo = $('#exitActorInfo');
+    if (exitInfo) {
       exitInfo.textContent = infoText;
+      exitInfo.hidden = !state.actor;
     }
   }
 
   function updateAdminNav() {
     const admin = isAdminActor();
+    const locked = !state.actor;
     $$('a[href="#/tarifas"], a[href="#/logs"]').forEach((link) => {
       link.hidden = !admin;
+    });
+    $$('.side-link[data-view-link]').forEach((link) => {
+      if (link.dataset.viewLink === 'registro') return;
+      link.classList.toggle('is-locked', locked);
+      if (locked) link.setAttribute('aria-disabled', 'true');
+      else link.removeAttribute('aria-disabled');
     });
   }
 
@@ -815,7 +830,7 @@
       return;
     }
 
-    cardName.textContent = 'Sin operador';
+    cardName.textContent = 'Pendiente de registro';
     cardName.classList.add('is-placeholder');
     cardDoc.textContent = '—';
     cardDoc.classList.add('is-placeholder');
@@ -840,13 +855,16 @@
     let timer = null;
 
     async function activateAdmin() {
+      if (!state.actor) {
+        showToast('Registra el operador del turno primero.', 'error');
+        return;
+      }
       const admin = state.actores.find((item) => item.perfil === 'ADMINISTRADOR');
       if (!admin) {
         showToast('No hay un administrador activo.', 'error');
         return;
       }
-      await setActor(admin, { persist: false });
-      renderActorSelect();
+      await setActor(admin);
       if (currentView === 'historial') loadHistory();
       if (currentView === 'tarifas') loadRates();
       showToast('Modo administrador activado.', 'ok');
@@ -869,39 +887,22 @@
   function applyActorToUI() {
     const actor = state.actor;
     const sidebarActor = $('#sidebarActor');
-    const entrySelect = $('#entryActorSelect');
-    const entryInfo = $('#entryActorInfo');
-    const exitSelect = $('#exitActorSelect');
-    const exitInfo = $('#exitActorInfo');
 
     updateAdminNav();
     renderOperatorCard();
 
     if (!actor) {
-      if (sidebarActor) sidebarActor.textContent = 'Sin operador';
-      if (entrySelect) entrySelect.value = '';
-      if (entryInfo) entryInfo.textContent = 'Sin operador seleccionado.';
-      if (exitSelect) exitSelect.value = '';
-      if (exitInfo) exitInfo.textContent = 'Sin operador seleccionado.';
+      if (sidebarActor) sidebarActor.textContent = 'Turno sin iniciar';
       updateActorInfo();
       return;
     }
 
-    const nombre = actorName(actor);
-    const documento = actorDocLabel(actor);
-    if (sidebarActor) sidebarActor.textContent = nombre;
-    if (entrySelect) entrySelect.value = actor.perfil === 'ADMINISTRADOR' ? '' : actor.id;
-    if (entryInfo) entryInfo.textContent = `${perfilLabel(actor.perfil)} · ${documento}`;
-    if (exitSelect) exitSelect.value = actor.perfil === 'ADMINISTRADOR' ? '' : actor.id;
-    if (exitInfo) exitInfo.textContent = `${perfilLabel(actor.perfil)} · ${documento}`;
+    if (sidebarActor) sidebarActor.textContent = actorName(actor);
     updateActorInfo();
   }
 
-  async function setActor(actor, { persist = true } = {}) {
+  async function setActor(actor) {
     state.actor = actor || null;
-    if (state.actor && persist) {
-      try { window.localStorage.setItem(ACTOR_KEY, state.actor.id); } catch (error) { /* sin almacenamiento */ }
-    }
     applyActorToUI();
     if ((currentView === 'tarifas' || currentView === 'logs') && !isAdminActor()) {
       showView(state.actor ? 'entrada' : 'registro', { writeHash: true });
@@ -955,25 +956,6 @@
     }
   }
 
-  function renderActorSelect() {
-    const selects = [$('#entryActorSelect'), $('#exitActorSelect')].filter(Boolean);
-    if (!selects.length) return;
-    const operadores = state.actores.filter((actor) => actor.perfil !== 'ADMINISTRADOR');
-    const actorEsOperador = Boolean(state.actor && state.actor.perfil !== 'ADMINISTRADOR');
-    let options = '';
-    if (!actorEsOperador) options += '<option value="">Selecciona un operador…</option>';
-    options += operadores.length
-      ? operadores.map((actor) => (
-          `<option value="${escapeHtml(actor.id)}">${escapeHtml(actorName(actor))} · ${escapeHtml(perfilLabel(actor.perfil))}</option>`
-        )).join('')
-      : '<option value="">Sin operadores activos</option>';
-    selects.forEach((select) => {
-      select.innerHTML = options;
-      select.value = actorEsOperador ? state.actor.id : '';
-    });
-    updateActorInfo();
-  }
-
   async function loadActores() {
     await loadTiposDocumento();
     renderRegistroPreviewSafe();
@@ -992,18 +974,8 @@
       showToast(errorMessage(error), 'error');
     }
 
-    let storedId = null;
-    try { storedId = window.localStorage.getItem(ACTOR_KEY); } catch (error) { storedId = null; }
-
-    // Nunca se selecciona al administrador por defecto; si solo está él, queda sin usuario.
-    const operadores = state.actores.filter((item) => item.perfil !== 'ADMINISTRADOR');
-    let actor = storedId ? operadores.find((item) => item.id === storedId) : null;
-    if (!actor) actor = operadores[0] || null;
-    if (!actor && storedId) {
-      try { window.localStorage.removeItem(ACTOR_KEY); } catch (error) { /* sin almacenamiento */ }
-    }
-    await setActor(actor || null);
-    renderActorSelect();
+    // Siempre se exige registrar al operador del turno antes de operar.
+    await setActor(null);
   }
 
   function renderRegistroPreviewSafe() {
@@ -1012,30 +984,9 @@
 
   function initActorForm() {
     const form = $('#registroForm');
-    const entrySelect = $('#entryActorSelect');
-    const exitSelect = $('#exitActorSelect');
     const tipoSelect = $('#operatorDocType');
     const numberInput = $('#operatorDocNumber');
     const nameInput = $('#operatorFullName');
-
-    async function changeActor(selectedId) {
-      if (!hasBackend) {
-        showToast('El backend solo está disponible en la aplicación de escritorio.', 'error');
-        return;
-      }
-      const actor = state.actores.find((item) => item.id === selectedId);
-      if (!actor) return;
-      await setActor(actor);
-      renderActorSelect();
-      showToast(`Operador activo: ${actorName(actor)}`, 'ok');
-    }
-
-    if (entrySelect) {
-      entrySelect.addEventListener('change', () => changeActor(entrySelect.value));
-    }
-    if (exitSelect) {
-      exitSelect.addEventListener('change', () => changeActor(exitSelect.value));
-    }
 
     if (!form) return;
 
@@ -1099,7 +1050,6 @@
         });
         state.actores = state.actores.filter((item) => item.id !== creado.id).concat(creado);
         await setActor(creado);
-        renderActorSelect();
         form.reset();
         [tipoSelect, numberInput, nameInput].forEach((input) => invalidate(input, false));
         renderOperatorCard();
@@ -1379,7 +1329,10 @@
       let message = 'Vuelve a escribir la placa.';
 
       if (confirm) {
-        if (confirm !== plate) {
+        if (!plate && !confirm) {
+          uiState = 'neutral';
+          message = 'Escribe la placa dos veces.';
+        } else if (confirm !== plate) {
           uiState = 'error';
           message = 'Las placas no coinciden.';
         } else if (plate.length < 5) {
@@ -1894,7 +1847,8 @@
       : `Valor por hora: ${fmtPesos(salida.valor_tarifa)}`;
     return [
       line,
-      '         PARQUEADERO GARITA',
+      '      PARQUEADERO PARQUE LA MARINA',
+      `      ${RECEIPT_BUSINESS.address}`,
       '         TIQUETE DE SALIDA',
       line,
       `Código de salida / tiquete: ${salida.codigo_salida}`,
@@ -2228,7 +2182,7 @@
     if (!state.actor) {
       body.innerHTML = '<tr class="log-row"><td colspan="4">Registra un operador en Registro para consultar los logs.</td></tr>';
       if (cards) cards.innerHTML = '';
-      if (foot) foot.innerHTML = '<span>0 registros</span><span>Sin operador activo.</span>';
+      if (foot) foot.innerHTML = '<span>0 registros</span><span>Registra el operador del turno.</span>';
       return;
     }
     const rows = filteredLogs();

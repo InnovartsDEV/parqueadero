@@ -159,7 +159,7 @@ pub(crate) fn construir_tiquete_ingreso(
     actor: &Actor,
 ) -> String {
     format!(
-        "{SEPARADOR}\n         PARQUEADERO GARITA\n         TIQUETE DE INGRESO\n{SEPARADOR}\n\
+        "{SEPARADOR}\n      PARQUEADERO PARQUE LA MARINA\n      Cl. 30, Cartagena de Indias, Bolívar\n         TIQUETE DE INGRESO\n{SEPARADOR}\n\
 Código de ingreso / tiquete: {codigo}\n\
 Placa: {placa}\n\
 Tipo de vehículo: {}\n\
@@ -204,7 +204,7 @@ pub(crate) fn construir_tiquete_salida(datos: &DatosTiqueteSalida<'_>) -> String
         }
     };
     format!(
-        "{SEPARADOR}\n         PARQUEADERO GARITA\n         TIQUETE DE SALIDA\n{SEPARADOR}\n\
+        "{SEPARADOR}\n      PARQUEADERO PARQUE LA MARINA\n      Cl. 30, Cartagena de Indias, Bolívar\n         TIQUETE DE SALIDA\n{SEPARADOR}\n\
 Código de ingreso: {codigo_ingreso}\n\
 Código de salida / tiquete: {codigo_salida}\n\
 Placa: {placa}\n\
