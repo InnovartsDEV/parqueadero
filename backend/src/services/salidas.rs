@@ -309,6 +309,46 @@ pub fn calcular_salida(
     })
 }
 
+/// Devuelve la salida y su tiquete para consulta o reimpresión.
+pub fn obtener_tiquete_salida(
+    conn: &Connection,
+    actor_id: &str,
+    salida_id: &str,
+) -> Result<SalidaConfirmacionRespuesta, AppError> {
+    let _actor = cargar_actor(conn, actor_id)?;
+    let ingreso_id: Option<String> = conn
+        .query_row(
+            "SELECT ingreso_id FROM salidas WHERE id = ?1",
+            [salida_id],
+            |fila| fila.get(0),
+        )
+        .optional()?;
+    let ingreso_id = ingreso_id.ok_or_else(|| {
+        AppError::nuevo(
+            "SALIDA_NO_ENCONTRADA",
+            "La salida seleccionada no existe.",
+        )
+    })?;
+    let salida = obtener_salida_por_ingreso(conn, &ingreso_id)?.ok_or_else(|| {
+        AppError::nuevo(
+            "SALIDA_NO_ENCONTRADA",
+            "La salida seleccionada no existe.",
+        )
+    })?;
+    let tiquete = obtener_tiquete(conn, &salida.tiquete_id)?.ok_or_else(|| {
+        AppError::nuevo(
+            "TIQUETE_NO_ENCONTRADO",
+            "El tiquete de salida no existe.",
+        )
+    })?;
+    Ok(SalidaConfirmacionRespuesta {
+        registrada: true,
+        mensaje: String::new(),
+        salida: Some(salida),
+        tiquete: Some(tiquete),
+    })
+}
+
 /// RF-06: pregunta si recibió el pago. Si `pago_recibido` es falso, no registra
 /// la salida y deja el ingreso abierto. Si es verdadero, registra la salida, crea
 /// el tiquete de salida y confirma el cierre del ingreso.

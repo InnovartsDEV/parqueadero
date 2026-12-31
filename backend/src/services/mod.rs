@@ -1,5 +1,6 @@
 pub mod auditoria;
 pub mod catalogo;
+pub mod configuracion;
 pub mod equivocados;
 pub mod ingresos;
 pub mod parametros;

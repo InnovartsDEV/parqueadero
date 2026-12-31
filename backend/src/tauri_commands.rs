@@ -7,16 +7,17 @@
 use crate::db;
 use crate::error::AppError;
 use crate::models::{
-    ActorOpcion, ActualizarParametroInput, ActualizarUsuarioInput, ArchivoExportadoDto,
-    CambiarEstadoUsuarioInput, CalcularSalidaInput, CatalogoDto, ConfirmarPagoInput,
-    CorregirIngresoInput, CrearUsuarioInput, FiltroReporteInput, IngresoRespuesta, LogDto,
-    MarcarEquivocadoInput,
-    OpcionCatalogoDto, ParametroDto, RegistrarIngresoInput, RegistrarOperadorInput,
-    ReporteRecaudoDto, ReporteVehiculosDto, SalidaConfirmacionRespuesta, SalidaPreviewRespuesta,
-    TiqueteDto, UsuarioDto,
+    ActorOpcion, ActualizarParametroInput, ActualizarQrTextoInput, ActualizarUsuarioInput,
+    ArchivoExportadoDto, CambiarEstadoUsuarioInput, CalcularSalidaInput, CatalogoDto,
+    ConfiguracionDto, ConfirmarPagoInput, CorregirIngresoInput, CrearUsuarioInput,
+    FiltroReporteInput, IngresoRespuesta, LogDto, MarcarEquivocadoInput, OpcionCatalogoDto,
+    ParametroDto, RegistrarIngresoInput, RegistrarOperadorInput, ReporteRecaudoDto,
+    ReporteVehiculosDto, SalidaConfirmacionRespuesta, SalidaPreviewRespuesta, TiqueteDto,
+    UsuarioDto,
 };
 use crate::services::{
-    auditoria, catalogo, equivocados, ingresos, parametros, reportes, salidas, tiquetes, usuarios,
+    auditoria, catalogo, configuracion, equivocados, ingresos, parametros, reportes, salidas,
+    tiquetes, usuarios,
 };
 use crate::tiempo::{Reloj, RelojSistema};
 use rusqlite::Connection;
@@ -144,6 +145,25 @@ pub fn actualizar_parametro(
     parametros::actualizar_parametro(&mut conn, state.reloj.as_ref(), &actor_id, input)
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub fn obtener_configuracion(
+    state: State<'_, BackendState>,
+    actor_id: String,
+) -> Result<ConfiguracionDto, AppError> {
+    let conn = conexion(&state)?;
+    configuracion::obtener_configuracion(&conn, &actor_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn actualizar_qr_texto(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    input: ActualizarQrTextoInput,
+) -> Result<ConfiguracionDto, AppError> {
+    let mut conn = conexion(&state)?;
+    configuracion::actualizar_qr_texto(&mut conn, state.reloj.as_ref(), &actor_id, input)
+}
+
 // ============================================================================
 // Ingresos y salidas (RF-03 a RF-06, RF-09)
 // ============================================================================
@@ -179,6 +199,26 @@ pub fn confirmar_pago_y_salida(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn obtener_tiquete_ingreso(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    ingreso_id: String,
+) -> Result<IngresoRespuesta, AppError> {
+    let conn = conexion(&state)?;
+    ingresos::obtener_tiquete_ingreso(&conn, &actor_id, &ingreso_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn obtener_tiquete_salida(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    salida_id: String,
+) -> Result<SalidaConfirmacionRespuesta, AppError> {
+    let conn = conexion(&state)?;
+    salidas::obtener_tiquete_salida(&conn, &actor_id, &salida_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn marcar_tiquete_impreso(
     state: State<'_, BackendState>,
     actor_id: String,
@@ -186,6 +226,16 @@ pub fn marcar_tiquete_impreso(
 ) -> Result<TiqueteDto, AppError> {
     let mut conn = conexion(&state)?;
     tiquetes::marcar_tiquete_impreso(&mut conn, state.reloj.as_ref(), &actor_id, &tiquete_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn registrar_reimpresion_tiquete(
+    state: State<'_, BackendState>,
+    actor_id: String,
+    tiquete_id: String,
+) -> Result<(), AppError> {
+    let mut conn = conexion(&state)?;
+    tiquetes::registrar_reimpresion_tiquete(&mut conn, state.reloj.as_ref(), &actor_id, &tiquete_id)
 }
 
 #[tauri::command(rename_all = "snake_case")]

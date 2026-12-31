@@ -134,10 +134,12 @@ fn construir_reporte_recaudo(
         "SELECT s.id, s.codigo, s.salida_en, i.ingreso_en, s.segundos_permanencia,
                 i.placa, i.tipo_vehiculo, i.parqueadero, s.modalidad,
                 s.horas_cobradas, s.valor_tarifa, s.total, s.tipo_pago,
-                COALESCE(u.email, ''), u.cedula
+                COALESCE(u.email, ''), u.cedula, u.nombre_completo,
+                ui.nombre_completo, ui.cedula
          FROM salidas s
          JOIN ingresos i ON i.id = s.ingreso_id
          JOIN usuarios u ON u.id = s.registrado_por
+         JOIN usuarios ui ON ui.id = i.registrado_por
          WHERE (?1 IS NULL OR s.salida_en >= ?1)
            AND (?2 IS NULL OR s.salida_en <= ?2)
            AND (?3 IS NULL OR i.parqueadero = ?3)
@@ -174,6 +176,9 @@ fn construir_reporte_recaudo(
                 fila.get::<_, String>(12)?,
                 fila.get::<_, String>(13)?,
                 fila.get::<_, String>(14)?,
+                fila.get::<_, String>(15)?,
+                fila.get::<_, String>(16)?,
+                fila.get::<_, String>(17)?,
             ))
         },
     )?;
@@ -197,6 +202,9 @@ fn construir_reporte_recaudo(
             tipo_pago,
             usuario_correo,
             usuario_cedula,
+            usuario_nombre,
+            usuario_ingreso_nombre,
+            usuario_ingreso_cedula,
         ) = fila?;
         if salida_en.len() < 19 {
             return Err(AppError::interno());
@@ -223,6 +231,9 @@ fn construir_reporte_recaudo(
             tipo_pago: parse_tipo_pago_bd(&tipo_pago)?,
             usuario_correo,
             usuario_cedula,
+            usuario_nombre,
+            usuario_ingreso_nombre,
+            usuario_ingreso_cedula,
         });
     }
 

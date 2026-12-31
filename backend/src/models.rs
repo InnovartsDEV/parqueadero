@@ -260,6 +260,16 @@ pub struct ActualizarParametroInput {
     pub valor: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfiguracionDto {
+    pub qr_texto: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ActualizarQrTextoInput {
+    pub qr_texto: String,
+}
+
 // ============================================================================
 // Ingresos (RF-03 / RF-09)
 // ============================================================================
@@ -449,6 +459,9 @@ pub struct SalidaRecaudoDto {
     pub tipo_pago: TipoPago,
     pub usuario_correo: String,
     pub usuario_cedula: String,
+    pub usuario_nombre: String,
+    pub usuario_ingreso_nombre: String,
+    pub usuario_ingreso_cedula: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

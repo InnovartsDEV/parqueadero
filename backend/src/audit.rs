@@ -23,6 +23,9 @@ pub enum AccionLog {
     IngresoMarcadoEquivocado,
     SalidaMarcadaEquivocada,
     IngresoCorregido,
+    TiqueteIngresoReimpreso,
+    TiqueteSalidaReimpreso,
+    QrTextoModificado,
 }
 
 impl AccionLog {
@@ -47,6 +50,9 @@ impl AccionLog {
             Self::IngresoMarcadoEquivocado => "INGRESO_MARCADO_EQUIVOCADO",
             Self::SalidaMarcadaEquivocada => "SALIDA_MARCADA_EQUIVOCADA",
             Self::IngresoCorregido => "INGRESO_CORREGIDO",
+            Self::TiqueteIngresoReimpreso => "TIQUETE_INGRESO_REIMPRESO",
+            Self::TiqueteSalidaReimpreso => "TIQUETE_SALIDA_REIMPRESO",
+            Self::QrTextoModificado => "QR_TEXTO_MODIFICADO",
         }
     }
 }
@@ -82,16 +88,18 @@ fn ubicacion_log(accion: &str, detalle: &str) -> String {
         | "ALERTA_INGRESO_ABIERTO"
         | "TIQUETE_INGRESO_IMPRESO"
         | "INGRESO_MARCADO_EQUIVOCADO"
-        | "INGRESO_CORREGIDO" => "Entrada",
+        | "INGRESO_CORREGIDO"
+        | "TIQUETE_INGRESO_REIMPRESO" => "Entrada",
         "SELECCION_INGRESO_A_CERRAR"
         | "CONFIRMACION_PAGO"
         | "PAGO_NO_RECIBIDO"
         | "SALIDA_REGISTRADA"
         | "TIQUETE_SALIDA_IMPRESO"
-        | "SALIDA_MARCADA_EQUIVOCADA" => "Salida",
+        | "SALIDA_MARCADA_EQUIVOCADA"
+        | "TIQUETE_SALIDA_REIMPRESO" => "Salida",
         "USUARIO_CREADO" => "Registro de operador",
         "USUARIO_EDITADO" | "USUARIO_INACTIVADO" | "USUARIO_REACTIVADO" => "Usuarios",
-        "PARAMETRO_MODIFICADO" => "Tarifas",
+        "PARAMETRO_MODIFICADO" | "QR_TEXTO_MODIFICADO" => "Tarifas",
         "CONSULTA_LOG" => "Logs",
         "REPORTE_GENERADO" | "REPORTE_EXPORTADO" => "Reportes",
         _ => "Sistema",

@@ -450,7 +450,12 @@
                   </div>
                 </div>
 
-                <p class="field__hint" id="exitParkingInfo">—</p>
+                <p class="field__hint" id="exitParkingInfo">-</p>
+
+                <button type="button" class="btn btn--outline btn--sm checkout-reprint" id="reprintEntryTicket">
+                  <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
+                  Reimprimir tiquete de entrada
+                </button>
 
                 <div class="calc">
                   <div class="calc__row">
@@ -624,7 +629,7 @@
 
           <div class="table-wrap">
             <table class="history-table">
-              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, tipo de pago, hora de entrada, hora de salida, tiempo, valor y comprobante.</caption>
+              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, tipo de pago, hora de entrada, hora de salida, usuario que registró la entrada, usuario que registró la salida, tiempo, valor y comprobante.</caption>
               <thead>
                 <tr>
                   <th scope="col">Placa</th>
@@ -633,14 +638,16 @@
                   <th scope="col">Pago</th>
                   <th scope="col">Entrada</th>
                   <th scope="col">Salida</th>
+                  <th scope="col">Registró entrada</th>
+                  <th scope="col">Registró salida</th>
                   <th scope="col">Tiempo</th>
                   <th scope="col" class="num">Valor</th>
-                  <th scope="col"><span class="sr-only">Ver comprobante</span></th>
+                  <th scope="col"><span class="sr-only">Ver comprobante y reimprimir</span></th>
                 </tr>
               </thead>
               <tbody id="historyBody">
                 <tr class="history-row">
-                  <td colspan="9">Cargando movimientos…</td>
+                  <td colspan="11">Cargando movimientos…</td>
                 </tr>
               </tbody>
             </table>
@@ -686,6 +693,12 @@
             <form id="ratesForm" class="rates-form" novalidate>
               <div class="rates-grid rates-grid--page" id="ratesGrid">
                 <p class="field__hint">Cargando parámetros…</p>
+              </div>
+
+              <div class="field qr-config-field" id="qrConfigField">
+                <label for="qrTexto">Texto del código QR de los tiquetes</label>
+                <textarea class="input qr-textarea" id="qrTexto" name="qr_texto" rows="5" maxlength="2000" spellcheck="false" placeholder="Texto que se codifica en el código QR"></textarea>
+                <p class="field__hint">Texto personalizable que se codifica en el código QR del tiquete de ingreso. Por defecto trae los datos de pago configurados.</p>
               </div>
 
               <div class="tarifas-actions">

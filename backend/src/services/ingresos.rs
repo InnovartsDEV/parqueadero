@@ -106,6 +106,45 @@ pub(crate) fn cargar_abiertos_por_placa(
     Ok(ingresos)
 }
 
+/// Devuelve el ingreso y su tiquete de entrada para consulta o reimpresión.
+pub fn obtener_tiquete_ingreso(
+    conn: &Connection,
+    actor_id: &str,
+    ingreso_id: &str,
+) -> Result<IngresoRespuesta, AppError> {
+    let _actor = cargar_actor(conn, actor_id)?;
+    let ingreso = obtener_ingreso(conn, ingreso_id)?.ok_or_else(|| {
+        AppError::nuevo(
+            "INGRESO_NO_ENCONTRADO",
+            "El ingreso seleccionado no existe.",
+        )
+    })?;
+    let tiquete_id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM tiquetes WHERE ingreso_id = ?1 AND tipo = 'INGRESO'",
+            [ingreso_id],
+            |fila| fila.get(0),
+        )
+        .optional()?;
+    let tiquete_id = tiquete_id.ok_or_else(|| {
+        AppError::nuevo(
+            "TIQUETE_NO_ENCONTRADO",
+            "El tiquete de ingreso no existe.",
+        )
+    })?;
+    let tiquete = obtener_tiquete(conn, &tiquete_id)?.ok_or_else(|| {
+        AppError::nuevo(
+            "TIQUETE_NO_ENCONTRADO",
+            "El tiquete de ingreso no existe.",
+        )
+    })?;
+    Ok(IngresoRespuesta {
+        ingreso,
+        tiquete,
+        alerta_ingreso_abierto: None,
+    })
+}
+
 /// RF-03: registra un ingreso con la hora del equipo y crea el tiquete de ingreso.
 /// Si la placa ya tiene un ingreso abierto, registra la alerta (no bloqueante)
 /// y aun así guarda el nuevo ingreso (RN-12).

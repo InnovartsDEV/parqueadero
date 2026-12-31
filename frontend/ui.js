@@ -37,14 +37,20 @@
     REPORTE_EXPORTADO: 'Reporte exportado',
     INGRESO_MARCADO_EQUIVOCADO: 'Entrada marcada como equivocada',
     SALIDA_MARCADA_EQUIVOCADA: 'Salida marcada como equivocada',
-    INGRESO_CORREGIDO: 'Entrada corregida'
+    INGRESO_CORREGIDO: 'Entrada corregida',
+    TIQUETE_INGRESO_REIMPRESO: 'Tiquete de ingreso reimpreso',
+    TIQUETE_SALIDA_REIMPRESO: 'Tiquete de salida reimpreso',
+    QR_TEXTO_MODIFICADO: 'Texto QR modificado'
   };
 
   const RECEIPT_BUSINESS = {
     name: 'Parqueadero Parque de la Marina',
     address: 'Cl. 30, Cartagena de Indias, Bolívar',
+    nit: '9021396024',
     schedule: '24 HORAS'
   };
+
+  const QR_TEXTO_POR_DEFECTO = '00020101021126320014CO.COM.RBM.LLA0510009417684549250014CO.COM.RBM.RED0103RBM50310013CO.COM.RBM.CU0110009417684551250013CO.COM.RBM.CA0104999952049999530317055020256040.005802CO5914LAMARINA01202760051300161051300162200703000080200110363180270016CO.COM.RBM.CANAL0103APP81250015CO.COM.RBM.CIVA01020182260014CO.COM.RBM.IVA01040.0083270015CO.COM.RBM.BASE01040.0084250015CO.COM.RBM.CINC01020185260014CO.COM.RBM.INC01040.0090430016CO.COM.RBM.TRXID0119000000fqWOpZuvAjCYq91460014CO.COM.RBM.SEC0124HxxuKkxYRjJuiDqAB+DMEng063042EE8';
 
   const RECEIPT_RATES = {
     A: {
@@ -89,6 +95,7 @@
     patioSort: 'reciente',
     logs: [],
     logsQuery: '',
+    qrTexto: '',
     ticket: null,
     receiptMistake: null,
     mistakeTarget: null,
@@ -204,39 +211,8 @@
     </svg>`;
   }
 
-  function buildReceiptQrPayload({ tipo, datos, tiquete }) {
-    if (!datos) return '';
-    const esSalida = tipo === 'SALIDA';
-    const codigo = (tiquete && tiquete.codigo) || datos.codigo || '';
-    const placa = String(datos.placa || '').toUpperCase();
-    const parque = datos.parqueadero || 'A';
-    const tipoVehiculo = String(datos.tipo_vehiculo || '').toUpperCase();
-    const operador = datos.registrado_por && datos.registrado_por.nombre_completo
-      ? datos.registrado_por.nombre_completo
-      : actorName(state.actor);
-    const cedula = datos.registrado_por && datos.registrado_por.cedula
-      ? ` (${fmtDoc(datos.registrado_por.cedula)})`
-      : '';
-    const lines = [
-      RECEIPT_BUSINESS.name.toUpperCase(),
-      `TIPO: ${esSalida ? 'SALIDA' : 'INGRESO'}`,
-      `TIQUETE: ${codigo}`,
-      `PLACA: ${placa}`,
-      `VEHICULO: ${tipoVehiculo}`,
-      `PARQUEADERO: ${parque}`
-    ];
-    if (esSalida) {
-      lines.push(`FECHA INGRESO: ${fmtTicketDate(datos.ingreso_en)}`);
-      lines.push(`FECHA SALIDA: ${fmtTicketDate(datos.salida_en)}`);
-      lines.push(`PERMANENCIA: ${datos.permanencia_texto || ''}`);
-      lines.push(`HORAS COBRADAS: ${datos.modalidad === 'TARIFA_UNICA' ? 'TARIFA UNICA' : String(datos.horas_cobradas ?? 0)}`);
-      lines.push(`TIPO PAGO: ${tipoPagoLabel(datos.tipo_pago)}`);
-      lines.push(`TOTAL: ${fmtPesos(datos.total || 0)}`);
-    } else {
-      lines.push(`FECHA INGRESO: ${fmtTicketDate(datos.ingreso_en)}`);
-    }
-    lines.push(`OPERADOR: ${operador}${cedula}`);
-    return lines.join('\n');
+  function buildReceiptQrPayload() {
+    return String(state.qrTexto || QR_TEXTO_POR_DEFECTO).trim();
   }
 
   function base64ToBytes(base64) {
@@ -357,22 +333,24 @@
     const tarifas = RECEIPT_RATES[parque] || RECEIPT_RATES.A;
     const operador = datos.registrado_por && datos.registrado_por.nombre_completo
       ? datos.registrado_por.nombre_completo
-      : actorName(state.actor);
+      : '—';
     const qrLabel = fmtReceiptDate(fechaHora).slice(0, 5);
     const qrPayload = buildReceiptQrPayload({ tipo, datos, tiquete });
     const salidaExtra = esSalida
       ? `<div class="rs-rule"></div>
         <div class="rs-row"><span class="rs-strong">SALIDA DE VEHICULO</span></div>
+        <div class="rs-row"><span>FECHA INGRESO:</span><span>${escapeHtml(fmtReceiptDate(datos.ingreso_en))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(datos.ingreso_en))}</span></div>
         <div class="rs-row"><span>FECHA SALIDA:</span><span>${escapeHtml(fmtReceiptDate(datos.salida_en))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(datos.salida_en))}</span></div>
         <div class="rs-row"><span>PERMANENCIA:</span><span>${escapeHtml(datos.permanencia_texto || '')}</span></div>
         <div class="rs-row"><span>HORAS COBRADAS:</span><span>${escapeHtml(datos.modalidad === 'TARIFA_UNICA' ? 'Tarifa única' : String(datos.horas_cobradas ?? 0))}</span></div>
         <div class="rs-row"><span>TIPO DE PAGO:</span><span>${escapeHtml(tipoPagoLabel(datos.tipo_pago))}</span></div>
-        <div class="rs-total"><span>TOTAL A PAGAR:</span><span>${escapeHtml(fmtPesos(datos.total || 0))}</span></div>`
+        <div class="rs-total"><span>YA PAGÓ:</span><span>${escapeHtml(fmtPesos(datos.total || 0))}</span></div>`
       : '';
     return `<article class="receipt-sheet">
       <header class="rs-head">
         <div class="rs-brand">${escapeHtml(RECEIPT_BUSINESS.name)}</div>
         <div>${escapeHtml(RECEIPT_BUSINESS.address)}</div>
+        <div class="rs-nit">NIT: ${escapeHtml(RECEIPT_BUSINESS.nit)}</div>
         <div class="rs-consorcio">
           <span>Consorcio Desarrollo urbano</span>
           <strong>La marina</strong>
@@ -406,9 +384,9 @@
         <div>-Daños por casos fortuitos o accidentes provocados por fenómenos naturales o causas de fuerza mayor ajenas al parqueadero.</div>
       </div>
       <footer class="rs-footer">
-        <div>Atendido por: ${escapeHtml(operador)}${codigo ? ` · ${escapeHtml(codigo)}` : ''}</div>
+        <div>${esSalida ? 'Registró salida' : 'Registró entrada'}: ${escapeHtml(operador)}${codigo ? ` · ${escapeHtml(codigo)}` : ''}</div>
       </footer>
-      <div class="rs-footer-qr">${receiptQrSvg(qrPayload, qrLabel)}</div>
+      ${esSalida ? '' : `<div class="rs-footer-qr">${receiptQrSvg(qrPayload, qrLabel)}</div>`}
     </article>`;
   }
 
@@ -736,6 +714,7 @@
         return;
       }
       const button = $('#receiptPrint');
+      const yaImpreso = Boolean(ticket.tiquete && ticket.tiquete.estado === 'IMPRESO');
       button.disabled = true;
       try {
         await printTicketToDefaultPrinter(ticket);
@@ -747,8 +726,13 @@
           ticket.tiquete = updated;
           ticket.allowMark = false;
           $('#receiptMeta').textContent = `${ticket.meta} · Impreso`;
+        } else if (yaImpreso && ticket.tiquete && state.actor) {
+          await call('registrar_reimpresion_tiquete', {
+            actor_id: state.actor.id,
+            tiquete_id: ticket.tiquete.id
+          });
         }
-        showToast('Tiquete enviado a la impresora y marcado como impreso.', 'ok');
+        showToast(yaImpreso ? 'Tiquete reenviado a la impresora.' : 'Tiquete enviado a la impresora y marcado como impreso.', 'ok');
       } catch (error) {
         showToast(errorMessage(error), 'error');
       } finally {
@@ -764,6 +748,56 @@
         if (dialog.open) dialog.close();
         openMistakeDialog(target);
       });
+    }
+  }
+
+  async function reimprimirTiqueteIngreso(ingresoId) {
+    if (!state.actor) {
+      showToast('Registra un operador en Registro.', 'error');
+      return;
+    }
+    if (!ingresoId) return;
+    try {
+      const response = await call('obtener_tiquete_ingreso', {
+        actor_id: state.actor.id,
+        ingreso_id: ingresoId
+      });
+      openTicket(response.tiquete, {
+        title: 'Tiquete de entrada',
+        meta: `${displayPlate(response.ingreso.placa)} · Parqueadero ${response.ingreso.parqueadero} · ${response.ingreso.codigo}`,
+        allowMark: true,
+        tipo: 'INGRESO',
+        datos: response.ingreso,
+        mistakeTarget: null
+      });
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    }
+  }
+
+  async function reimprimirTiqueteSalida(salidaId) {
+    if (!state.actor) {
+      showToast('Registra un operador en Registro.', 'error');
+      return;
+    }
+    if (!salidaId) return;
+    try {
+      const response = await call('obtener_tiquete_salida', {
+        actor_id: state.actor.id,
+        salida_id: salidaId
+      });
+      if (response && response.tiquete && response.salida) {
+        openTicket(response.tiquete, {
+          title: 'Tiquete de salida',
+          meta: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`,
+          allowMark: true,
+          tipo: 'SALIDA',
+          datos: response.salida,
+          mistakeTarget: null
+        });
+      }
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
     }
   }
 
@@ -1257,6 +1291,13 @@
       state.parametros = [];
     }
 
+    try {
+      const configuracion = await call('obtener_configuracion', { actor_id: state.actor.id });
+      state.qrTexto = (configuracion && configuracion.qr_texto) || QR_TEXTO_POR_DEFECTO;
+    } catch (error) {
+      state.qrTexto = QR_TEXTO_POR_DEFECTO;
+    }
+
     renderRatesSummary();
     updateEntryRates();
     if (currentView === 'tarifas' && !state.booting) loadRates();
@@ -1545,8 +1586,12 @@
     const save = $('#saveRates');
     if (!grid) return;
 
+    const qrField = $('#qrConfigField');
+    const qrInput = $('#qrTexto');
+
     if (!state.actor) {
       grid.innerHTML = '<p class="field__hint">Selecciona un operador en Registro.</p>';
+      if (qrField) qrField.hidden = true;
       if (save) save.disabled = true;
       return;
     }
@@ -1554,6 +1599,7 @@
     if (state.actor.perfil !== 'ADMINISTRADOR') {
       grid.innerHTML = '<p class="field__hint">Las tarifas solo las puede consultar y modificar un administrador.</p>';
       if (notice) notice.textContent = `El operador ${actorName(state.actor)} no tiene permisos para modificar parámetros.`;
+      if (qrField) qrField.hidden = true;
       if (save) save.disabled = true;
       return;
     }
@@ -1565,6 +1611,18 @@
       return;
     }
 
+    try {
+      const configuracion = await call('obtener_configuracion', { actor_id: state.actor.id });
+      state.qrTexto = (configuracion && configuracion.qr_texto) || QR_TEXTO_POR_DEFECTO;
+    } catch (error) {
+      state.qrTexto = state.qrTexto || QR_TEXTO_POR_DEFECTO;
+    }
+
+    if (qrField) qrField.hidden = false;
+    if (qrInput) {
+      qrInput.value = state.qrTexto;
+      qrInput.removeAttribute('aria-invalid');
+    }
     if (notice) notice.textContent = 'Los cambios quedan registrados en el log de auditoría y aplican a los cobros confirmados desde ese momento.';
     if (save) save.disabled = false;
     renderRatesForm(state.parametros);
@@ -1595,7 +1653,19 @@
         const changed = modalidad !== field.dataset.originalModalidad || String(valor) !== field.dataset.originalValor;
         if (changed) updates.push({ parqueadero, tipo_vehiculo: tipo, modalidad, valor });
       }
-      if (!updates.length) {
+      const qrInput = $('#qrTexto');
+      const originalQr = String(state.qrTexto || QR_TEXTO_POR_DEFECTO).trim();
+      const nuevoQr = qrInput ? qrInput.value.trim() : originalQr;
+      const qrChanged = nuevoQr !== originalQr;
+      if (qrChanged && (!nuevoQr || nuevoQr.length > 2000)) {
+        if (qrInput) {
+          qrInput.setAttribute('aria-invalid', 'true');
+          qrInput.focus();
+        }
+        showToast('El texto del QR debe tener entre 1 y 2000 caracteres.', 'error');
+        return;
+      }
+      if (!updates.length && !qrChanged) {
         showToast('No hay cambios en las tarifas.');
         return;
       }
@@ -1605,7 +1675,14 @@
         for (const input of updates) {
           await call('actualizar_parametro', { actor_id: state.actor.id, input });
         }
-        showToast('Tarifas actualizadas.', 'ok');
+        if (qrChanged) {
+          const configuracion = await call('actualizar_qr_texto', {
+            actor_id: state.actor.id,
+            input: { qr_texto: nuevoQr }
+          });
+          state.qrTexto = (configuracion && configuracion.qr_texto) || nuevoQr;
+        }
+        showToast('Cambios guardados.', 'ok');
         await loadRates();
       } catch (error) {
         showToast(errorMessage(error), 'error');
@@ -2196,7 +2273,10 @@
               <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
             </span>
           </a>
-          <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(displayPlate(vehiculo.placa))} · ${escapeHtml(vehiculo.codigo_ingreso)}" data-mistake-placa="${escapeHtml(vehiculo.placa)}" data-mistake-tipo="${escapeHtml(vehiculo.tipo_vehiculo)}" data-mistake-parqueadero="${escapeHtml(vehiculo.parqueadero)}">Marcar como equivocada</button>
+          <div class="patio-actions">
+            <button type="button" class="btn btn--outline btn--sm patio-reprint" data-reprint-ingreso="${escapeHtml(vehiculo.ingreso_id)}">Reimprimir tiquete</button>
+            <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(displayPlate(vehiculo.placa))} · ${escapeHtml(vehiculo.codigo_ingreso)}" data-mistake-placa="${escapeHtml(vehiculo.placa)}" data-mistake-tipo="${escapeHtml(vehiculo.tipo_vehiculo)}" data-mistake-parqueadero="${escapeHtml(vehiculo.parqueadero)}">Marcar como equivocada</button>
+          </div>
         </div>`;
     }).join('');
   }
@@ -2226,7 +2306,13 @@
   function initPatio() {
     const list = $('#patioList');
     if (list) {
-      list.addEventListener('click', (event) => {
+      list.addEventListener('click', async (event) => {
+        const reprintButton = event.target.closest('[data-reprint-ingreso]');
+        if (reprintButton) {
+          event.preventDefault();
+          await reimprimirTiqueteIngreso(reprintButton.dataset.reprintIngreso);
+          return;
+        }
         const mistakeButton = event.target.closest('[data-mistake-ingreso]');
         if (mistakeButton) {
           event.preventDefault();
@@ -2585,6 +2671,15 @@
       });
     }
 
+    const reprintEntry = $('#reprintEntryTicket');
+    if (reprintEntry) {
+      reprintEntry.addEventListener('click', () => {
+        if (state.preview && state.preview.ingreso) {
+          reimprimirTiqueteIngreso(state.preview.ingreso.id);
+        }
+      });
+    }
+
     window.setInterval(updateLiveExitPreview, 1000);
   }
 
@@ -2602,6 +2697,7 @@
       line,
       '      Parqueadero Parque de la Marina',
       `      ${RECEIPT_BUSINESS.address}`,
+      `      NIT: ${RECEIPT_BUSINESS.nit}`,
       '         TIQUETE DE SALIDA',
       line,
       `Código de salida / tiquete: ${salida.codigo_salida}`,
@@ -2614,8 +2710,9 @@
       `Horas cobradas: ${horas}`,
       valor,
       `Tipo de pago: ${tipoPagoLabel(salida.tipo_pago)}`,
-      `Total a pagar: ${fmtPesos(salida.total)}`,
-      `Registrado por: ${salida.usuario_correo || 'Operador'} - Cédula ${salida.usuario_cedula}`,
+      `Ya pagó: ${fmtPesos(salida.total)}`,
+      `Registró entrada: ${salida.usuario_ingreso_nombre || '—'} - Cédula ${salida.usuario_ingreso_cedula || '—'}`,
+      `Registró salida: ${salida.usuario_nombre || '—'} - Cédula ${salida.usuario_cedula || '—'}`,
       line,
       'Pago confirmado. No se permite reimprimir.'
     ].join('\n');
@@ -2640,7 +2737,7 @@
     const rows = filteredSalidas();
 
     if (!rows.length) {
-      bodyNode.innerHTML = '<tr class="history-row"><td colspan="9">No hay salidas que coincidan con el filtro.</td></tr>';
+      bodyNode.innerHTML = '<tr class="history-row"><td colspan="11">No hay salidas que coincidan con el filtro.</td></tr>';
       cardsNode.innerHTML = '';
       if (foot) foot.innerHTML = '<span>0 movimientos</span><span>Abre un movimiento para ver su comprobante.</span>';
       return;
@@ -2654,16 +2751,24 @@
         <td><span class="time-cell">${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</span></td>
         <td><span class="time-cell">${escapeHtml(fmtTime(salida.ingreso_en))}</span></td>
         <td><span class="time-cell">${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</span></td>
+        <td><span class="user-cell"><strong>${escapeHtml(salida.usuario_ingreso_nombre || '—')}</strong><small>${escapeHtml(fmtDoc(salida.usuario_ingreso_cedula || ''))}</small></span></td>
+        <td><span class="user-cell"><strong>${escapeHtml(salida.usuario_nombre || '—')}</strong><small>${escapeHtml(fmtDoc(salida.usuario_cedula || ''))}</small></span></td>
         <td>${escapeHtml(salida.permanencia_texto)}</td>
         <td class="num"><span class="value-cell">${escapeHtml(fmtPesos(salida.total))}</span></td>
         <td>
-          <button type="button" class="rowaction__btn" data-history-index="${index}" aria-label="Ver comprobante de ${escapeHtml(displayPlate(salida.placa))}" title="Ver comprobante">
-            <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-          </button>
+          <div class="rowactions">
+            <button type="button" class="rowaction__btn" data-history-index="${index}" aria-label="Ver comprobante de ${escapeHtml(displayPlate(salida.placa))}" title="Ver comprobante">
+              <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+            </button>
+            <button type="button" class="rowaction__btn" data-history-reprint="${index}" aria-label="Reimprimir tiquete de salida de ${escapeHtml(displayPlate(salida.placa))}" title="Reimprimir tiquete de salida">
+              <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
+            </button>
+          </div>
         </td>
       </tr>`).join('');
 
     cardsNode.innerHTML = rows.map((salida, index) => `
+      <div class="history-card-wrap">
       <button type="button" class="history-card" data-history-index="${index}">
         <span class="history-card__main">
           <span class="history-card__plate-row">
@@ -2674,6 +2779,8 @@
             <span>Entrada <strong>${escapeHtml(fmtTime(salida.ingreso_en))}</strong></span>
             <span>Salida <strong>${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</strong></span>
             <span>Pago <strong>${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</strong></span>
+            <span>Registró entrada <strong>${escapeHtml(salida.usuario_ingreso_nombre || '—')}</strong></span>
+            <span>Registió salida <strong>${escapeHtml(salida.usuario_nombre || '—')}</strong></span>
             <span><strong>${escapeHtml(salida.permanencia_texto)}</strong></span>
           </span>
         </span>
@@ -2681,7 +2788,11 @@
           <strong>${escapeHtml(fmtPesos(salida.total))}</strong>
           <span class="pay-badge pay-badge--efectivo">Parqueadero ${escapeHtml(salida.parqueadero)}</span>
         </span>
-      </button>`).join('');
+      </button>
+      <div class="history-card-actions">
+        <button type="button" class="btn btn--outline btn--sm" data-history-reprint="${index}">Reimprimir tiquete de salida</button>
+      </div>
+      </div>`).join('');
 
     if (foot) foot.innerHTML = `<span>${rows.length} movimiento${rows.length === 1 ? '' : 's'}</span><span>Abre un movimiento para ver su comprobante.</span>`;
     state.lastFiltered = rows;
@@ -2741,7 +2852,7 @@
 
   async function loadHistory() {
     if (!state.actor) {
-      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="9">Selecciona un operador en Registro.</td></tr>';
+      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="11">Selecciona un operador en Registro.</td></tr>';
       return;
     }
     const fecha = historyDateISO();
@@ -2766,7 +2877,7 @@
       state.vehicles = vehicles;
       renderHistory();
     } catch (error) {
-      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="9">${escapeHtml(errorMessage(error))}</td></tr>`;
+      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="11">${escapeHtml(errorMessage(error))}</td></tr>`;
       showToast(errorMessage(error), 'error');
     }
   }
@@ -2876,6 +2987,14 @@
     [bodyNode, cardsNode].forEach((node) => {
       if (!node) return;
       node.addEventListener('click', (event) => {
+        const reprint = event.target.closest('[data-history-reprint]');
+        if (reprint) {
+          event.preventDefault();
+          event.stopPropagation();
+          const salida = (state.lastFiltered || [])[Number(reprint.dataset.historyReprint)];
+          if (salida) reimprimirTiqueteSalida(salida.salida_id);
+          return;
+        }
         const button = event.target.closest('[data-history-index]');
         if (button) openHistoryReceipt(button.dataset.historyIndex);
       });

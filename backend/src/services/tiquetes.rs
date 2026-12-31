@@ -290,3 +290,47 @@ pub fn marcar_tiquete_impreso(
     tx.commit()?;
     Ok(actualizado)
 }
+
+/// Registra en el log la reimpresión de un tiquete ya impreso.
+pub fn registrar_reimpresion_tiquete(
+    conn: &mut Connection,
+    reloj: &dyn Reloj,
+    actor_id: &str,
+    tiquete_id: &str,
+) -> Result<(), AppError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let actor = cargar_actor(&tx, actor_id)?;
+    let tiquete = obtener_tiquete(&tx, tiquete_id)?.ok_or_else(|| {
+        AppError::nuevo("TIQUETE_NO_ENCONTRADO", "El tiquete solicitado no existe.")
+    })?;
+    if tiquete.estado != EstadoTiquete::Impreso {
+        return Err(AppError::nuevo(
+            "TIQUETE_NO_IMPRESO",
+            "El tiquete aún no ha sido impreso.",
+        ));
+    }
+    let (placa, codigo_ingreso): (String, String) = tx.query_row(
+        "SELECT i.placa, i.codigo
+         FROM tiquetes t JOIN ingresos i ON i.id = t.ingreso_id
+         WHERE t.id = ?1",
+        [tiquete_id],
+        |fila| Ok((fila.get(0)?, fila.get(1)?)),
+    )?;
+    let (accion, nombre) = match tiquete.tipo {
+        TipoTiquete::Ingreso => (AccionLog::TiqueteIngresoReimpreso, "ingreso"),
+        TipoTiquete::Salida => (AccionLog::TiqueteSalidaReimpreso, "salida"),
+    };
+    let ahora = formatear_bd(reloj.ahora());
+    registrar_log(
+        &tx,
+        &actor,
+        &ahora,
+        accion,
+        format!(
+            "Tiquete de {nombre} {} reimpreso (ingreso {}, placa {placa}).",
+            tiquete.codigo, codigo_ingreso
+        ),
+    )?;
+    tx.commit()?;
+    Ok(())
+}

@@ -1231,6 +1231,13 @@ a.stay-ticket {
   line-height: 1.1;
 }
 
+.receipt-sheet .rs-nit {
+  margin-top: 2px;
+  font-size: 8.8px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
 .receipt-sheet .rs-consorcio {
   display: flex;
   flex-direction: column;
@@ -1572,4 +1579,91 @@ a.stay-ticket {
 .history-actions > .btn {
   min-height: 44px;
   height: 44px;
+}
+
+#paymentBlock {
+  margin-top: 14px;
+}
+
+/* Texto personalizable del QR en Tarifas */
+.qr-config-field {
+  margin-top: 18px;
+}
+
+.qr-textarea {
+  width: 100%;
+  height: auto;
+  min-height: 118px;
+  padding: 10px 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* Reimpresión de tiquete de entrada */
+.patio-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.patio-mistake {
+  align-self: auto;
+}
+
+.checkout-reprint {
+  margin-top: 10px;
+}
+
+/* Acciones de reimpresión en Historial del día */
+.rowactions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.rowactions .rowaction__btn {
+  margin-left: 0;
+}
+
+.history-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 18px 14px;
+}
+
+/* Usuarios que registraron entrada y salida en Historial */
+.history-table .user-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 150px;
+  line-height: 1.15;
+}
+
+.history-table .user-cell strong {
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-table .user-cell small {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scroll horizontal interno para la tabla de salidas del historial */
+.history-panel > .table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.history-panel .history-table {
+  min-width: 1180px;
 }
