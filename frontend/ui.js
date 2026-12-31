@@ -92,6 +92,7 @@
     ticket: null,
     receiptMistake: null,
     mistakeTarget: null,
+    exitTipoPago: '',
     booting: true
   };
 
@@ -229,6 +230,7 @@
       lines.push(`FECHA SALIDA: ${fmtTicketDate(datos.salida_en)}`);
       lines.push(`PERMANENCIA: ${datos.permanencia_texto || ''}`);
       lines.push(`HORAS COBRADAS: ${datos.modalidad === 'TARIFA_UNICA' ? 'TARIFA UNICA' : String(datos.horas_cobradas ?? 0)}`);
+      lines.push(`TIPO PAGO: ${tipoPagoLabel(datos.tipo_pago)}`);
       lines.push(`TOTAL: ${fmtPesos(datos.total || 0)}`);
     } else {
       lines.push(`FECHA INGRESO: ${fmtTicketDate(datos.ingreso_en)}`);
@@ -364,6 +366,7 @@
         <div class="rs-row"><span>FECHA SALIDA:</span><span>${escapeHtml(fmtReceiptDate(datos.salida_en))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(datos.salida_en))}</span></div>
         <div class="rs-row"><span>PERMANENCIA:</span><span>${escapeHtml(datos.permanencia_texto || '')}</span></div>
         <div class="rs-row"><span>HORAS COBRADAS:</span><span>${escapeHtml(datos.modalidad === 'TARIFA_UNICA' ? 'Tarifa única' : String(datos.horas_cobradas ?? 0))}</span></div>
+        <div class="rs-row"><span>TIPO DE PAGO:</span><span>${escapeHtml(tipoPagoLabel(datos.tipo_pago))}</span></div>
         <div class="rs-total"><span>TOTAL A PAGAR:</span><span>${escapeHtml(fmtPesos(datos.total || 0))}</span></div>`
       : '';
     return `<article class="receipt-sheet">
@@ -435,6 +438,15 @@
 
   function tipoLabel(tipo) {
     return tipo === 'MOTO' ? 'Moto' : 'Vehículo';
+  }
+
+  function tipoPagoLabel(tipo) {
+    switch (String(tipo || '').toUpperCase()) {
+      case 'EFECTIVO': return 'Efectivo';
+      case 'TRANSFERENCIA': return 'Transferencia';
+      case 'DATAFONO': return 'Datafono';
+      default: return '—';
+    }
   }
 
   function tipoIcon(tipo) {
@@ -2261,6 +2273,14 @@
     if (no) no.disabled = busy;
   }
 
+  function updatePaymentTypeUI() {
+    $$('#paymentTypeOptions [data-tipo-pago]').forEach((button) => {
+      const active = button.dataset.tipoPago === state.exitTipoPago;
+      button.classList.toggle('is-selected', active);
+      button.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
   function renderExitOptions(opciones, mensaje) {
     const container = $('#exitOptions');
     if (!container) return;
@@ -2307,6 +2327,8 @@
       $('#exitBillable').textContent = `${calculo.horas_cobradas} h`;
     }
     $('#exitTotal').textContent = fmtPesos(calculo.total);
+    state.exitTipoPago = '';
+    updatePaymentTypeUI();
     $('#paymentBlock').hidden = !calculo.cobra;
     const noChargeBlock = $('#noChargeBlock');
     if (noChargeBlock) noChargeBlock.hidden = calculo.cobra;
@@ -2358,6 +2380,8 @@
 
   function clearPreview() {
     state.preview = null;
+    state.exitTipoPago = '';
+    updatePaymentTypeUI();
     const result = $('#checkoutResult');
     if (result) result.hidden = true;
     const codeNode = $('#checkoutCode');
@@ -2421,12 +2445,22 @@
   async function confirmarPago(recibido) {
     if (!state.actor || !state.preview) return;
     const ingresoId = state.preview.ingreso.id;
+    const tipoPago = state.exitTipoPago || (!state.preview.cobra ? 'EFECTIVO' : '');
+    if (recibido && state.preview.cobra && !tipoPago) {
+      setExitMessage('Selecciona el tipo de pago.', 'error');
+      showToast('Selecciona el tipo de pago.', 'warning');
+      return;
+    }
     setPayBusy(true);
     setExitMessage(state.preview.cobra ? 'Confirmando pago…' : 'Registrando salida sin cobro…');
     try {
       const response = await call('confirmar_pago_y_salida', {
         actor_id: state.actor.id,
-        input: { ingreso_id: ingresoId, pago_recibido: recibido }
+        input: {
+          ingreso_id: ingresoId,
+          pago_recibido: recibido,
+          tipo_pago: tipoPago || null
+        }
       });
 
       if (!response.registrada) {
@@ -2511,6 +2545,17 @@
     const freeExit = $('#confirmFreeExit');
     if (freeExit) freeExit.addEventListener('click', () => confirmarPago(true));
 
+    const paymentTypes = $('#paymentTypeOptions');
+    if (paymentTypes) {
+      paymentTypes.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-tipo-pago]');
+        if (!button) return;
+        state.exitTipoPago = button.dataset.tipoPago || '';
+        updatePaymentTypeUI();
+        setExitMessage('');
+      });
+    }
+
     window.setInterval(updateLiveExitPreview, 1000);
   }
 
@@ -2539,6 +2584,7 @@
       `Tiempo de permanencia: ${salida.permanencia_texto}`,
       `Horas cobradas: ${horas}`,
       valor,
+      `Tipo de pago: ${tipoPagoLabel(salida.tipo_pago)}`,
       `Total a pagar: ${fmtPesos(salida.total)}`,
       `Registrado por: ${salida.usuario_correo || 'Operador'} - Cédula ${salida.usuario_cedula}`,
       line,
@@ -2565,7 +2611,7 @@
     const rows = filteredSalidas();
 
     if (!rows.length) {
-      bodyNode.innerHTML = '<tr class="history-row"><td colspan="8">No hay salidas que coincidan con el filtro.</td></tr>';
+      bodyNode.innerHTML = '<tr class="history-row"><td colspan="9">No hay salidas que coincidan con el filtro.</td></tr>';
       cardsNode.innerHTML = '';
       if (foot) foot.innerHTML = '<span>0 movimientos</span><span>Abre un movimiento para ver su comprobante.</span>';
       return;
@@ -2576,6 +2622,7 @@
         <td><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong></td>
         <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span></td>
         <td><span class="time-cell">${escapeHtml(salida.parqueadero)}</span></td>
+        <td><span class="time-cell">${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</span></td>
         <td><span class="time-cell">${escapeHtml(fmtTime(salida.ingreso_en))}</span></td>
         <td><span class="time-cell">${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</span></td>
         <td>${escapeHtml(salida.permanencia_texto)}</td>
@@ -2597,6 +2644,7 @@
           <span class="history-card__meta">
             <span>Entrada <strong>${escapeHtml(fmtTime(salida.ingreso_en))}</strong></span>
             <span>Salida <strong>${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</strong></span>
+            <span>Pago <strong>${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</strong></span>
             <span><strong>${escapeHtml(salida.permanencia_texto)}</strong></span>
           </span>
         </span>
@@ -2638,7 +2686,7 @@
 
     const groups = new Map();
     report.salidas.forEach((salida) => {
-      const key = `${salida.parqueadero} · ${tipoLabel(salida.tipo_vehiculo)}`;
+      const key = tipoPagoLabel(salida.tipo_pago);
       const current = groups.get(key) || { count: 0, total: 0 };
       current.count += 1;
       current.total += salida.total;
@@ -2664,7 +2712,7 @@
 
   async function loadHistory() {
     if (!state.actor) {
-      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="8">Selecciona un operador en Registro.</td></tr>';
+      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="9">Selecciona un operador en Registro.</td></tr>';
       return;
     }
     const fecha = historyDateISO();
@@ -2689,7 +2737,7 @@
       state.vehicles = vehicles;
       renderHistory();
     } catch (error) {
-      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="8">${escapeHtml(errorMessage(error))}</td></tr>`;
+      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="9">${escapeHtml(errorMessage(error))}</td></tr>`;
       showToast(errorMessage(error), 'error');
     }
   }
@@ -2717,7 +2765,7 @@
     if (hasBackend) {
       const ruta = await call('elegir_ruta_guardado', { nombre });
       if (!ruta) return false;
-      await call('guardar_archivo_base64', { ruta, contenido_base64: bytesToBase64(bytes) });
+      await call('guardar_archivo_base64', { ruta, contenidoBase64: bytesToBase64(bytes) });
       return true;
     }
     const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });

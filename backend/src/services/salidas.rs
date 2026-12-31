@@ -4,7 +4,7 @@ use crate::error::AppError;
 use crate::ids::{generar_codigo_unico, nuevo_id};
 use crate::models::{
     CalculoSalidaDto, CalcularSalidaInput, ConfirmarPagoInput, EstadoTiquete, Modalidad,
-    Parqueadero, Perfil, SalidaConfirmacionRespuesta, SalidaDto, SalidaPreviewRespuesta,
+    Parqueadero, Perfil, SalidaConfirmacionRespuesta, SalidaDto, SalidaPreviewRespuesta, TipoPago,
     TipoVehiculo, UsuarioRef,
 };
 use crate::pricing;
@@ -13,7 +13,7 @@ use crate::services::tiquetes::{
     construir_tiquete_salida, obtener_tiquete, DatosTiqueteSalida,
 };
 use crate::tiempo::{formatear_bd, formatear_duracion, parsear_bd, Reloj};
-use crate::validation::{normalizar_placa, requerido, validar_placa};
+use crate::validation::{normalizar_placa, parse_tipo_pago, requerido, validar_placa};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub const MENSAJE_PLACAS_NO_COINCIDEN: &str = "Las placas no coinciden";
@@ -52,6 +52,15 @@ fn parse_perfil_bd(texto: &str) -> Result<Perfil, AppError> {
     }
 }
 
+fn parse_tipo_pago_bd(texto: &str) -> Result<TipoPago, AppError> {
+    match texto {
+        "EFECTIVO" => Ok(TipoPago::Efectivo),
+        "TRANSFERENCIA" => Ok(TipoPago::Transferencia),
+        "DATAFONO" => Ok(TipoPago::Datafono),
+        _ => Err(AppError::interno()),
+    }
+}
+
 pub(crate) fn obtener_tarifa_actual(
     conn: &Connection,
     parqueadero: Parqueadero,
@@ -86,7 +95,7 @@ fn obtener_salida_por_ingreso(
         .query_row(
             "SELECT s.id, s.codigo, s.ingreso_id, i.placa, i.tipo_vehiculo, i.parqueadero,
                     i.ingreso_en, s.salida_en, s.segundos_permanencia, s.minutos_permanencia,
-                    s.modalidad, s.valor_tarifa, s.horas_cobradas, s.total,
+                    s.modalidad, s.valor_tarifa, s.horas_cobradas, s.total, s.tipo_pago,
                     u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil,
                     t.id, t.estado
              FROM salidas s
@@ -119,6 +128,7 @@ fn obtener_salida_por_ingreso(
                     fila.get::<_, String>(19)?,
                     fila.get::<_, String>(20)?,
                     fila.get::<_, String>(21)?,
+                    fila.get::<_, String>(22)?,
                 ))
             },
         )
@@ -139,6 +149,7 @@ fn obtener_salida_por_ingreso(
         valor_tarifa,
         horas_cobradas,
         total,
+        tipo_pago,
         uid,
         tipo_documento,
         nombre_completo,
@@ -168,6 +179,7 @@ fn obtener_salida_por_ingreso(
         valor_tarifa,
         horas_cobradas,
         total,
+        tipo_pago: parse_tipo_pago_bd(&tipo_pago)?,
         registrado_por: UsuarioRef {
             id: uid,
             tipo_documento,
@@ -381,6 +393,22 @@ pub fn confirmar_pago_y_salida(
         obtener_tarifa_actual(&tx, ingreso.parqueadero, ingreso.tipo_vehiculo)?;
     let resultado = pricing::calcular(segundos, modalidad, valor_tarifa)?;
     let permanencia_texto = formatear_duracion(resultado.segundos_permanencia);
+    let tipo_pago = match input
+        .tipo_pago
+        .as_deref()
+        .map(str::trim)
+        .filter(|texto| !texto.is_empty())
+    {
+        Some(texto) => parse_tipo_pago(texto)?,
+        None if resultado.total == 0 => TipoPago::Efectivo,
+        None => {
+            return Err(AppError::campo(
+                "CAMPO_OBLIGATORIO",
+                "Seleccione el tipo de pago.",
+                "tipo_pago",
+            ));
+        }
+    };
 
     let detalle_pago = if resultado.total == 0 {
         format!(
@@ -389,10 +417,11 @@ pub fn confirmar_pago_y_salida(
         )
     } else {
         format!(
-            "Ingreso {} (placa {}): pago confirmado por {}.",
+            "Ingreso {} (placa {}): pago confirmado por {} ({}).",
             ingreso.codigo,
             ingreso.placa,
-            crate::tiempo::formatear_pesos(resultado.total)
+            crate::tiempo::formatear_pesos(resultado.total),
+            tipo_pago.as_str()
         )
     };
     registrar_log(
@@ -408,8 +437,8 @@ pub fn confirmar_pago_y_salida(
     tx.execute(
         "INSERT INTO salidas
            (id, codigo, ingreso_id, salida_en, registrado_por, modalidad, valor_tarifa,
-            segundos_permanencia, minutos_permanencia, horas_cobradas, total, creado_en)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?4)",
+            segundos_permanencia, minutos_permanencia, horas_cobradas, total, tipo_pago, creado_en)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?4)",
         params![
             salida_id,
             salida_codigo,
@@ -421,7 +450,8 @@ pub fn confirmar_pago_y_salida(
             resultado.segundos_permanencia,
             resultado.minutos_permanencia,
             resultado.horas_cobradas,
-            resultado.total
+            resultado.total,
+            tipo_pago.as_str()
         ],
     )?;
 
@@ -438,6 +468,7 @@ pub fn confirmar_pago_y_salida(
         valor_tarifa,
         horas_cobradas: resultado.horas_cobradas,
         total: resultado.total,
+        tipo_pago,
         actor: &actor,
     });
     let tiquete_id = nuevo_id();

@@ -474,6 +474,15 @@
                   <strong id="exitTotal">—</strong>
                 </div>
 
+                <fieldset class="pay-block" id="paymentTypeBlock">
+                  <legend class="co-label">Tipo de pago</legend>
+                  <div class="paymethods paymethods--type" id="paymentTypeOptions" role="radiogroup" aria-label="Tipo de pago">
+                    <button type="button" class="payopt" data-tipo-pago="EFECTIVO" role="radio" aria-checked="false">Efectivo</button>
+                    <button type="button" class="payopt" data-tipo-pago="TRANSFERENCIA" role="radio" aria-checked="false">Transferencia</button>
+                    <button type="button" class="payopt" data-tipo-pago="DATAFONO" role="radio" aria-checked="false">Datafono</button>
+                  </div>
+                </fieldset>
+
                 <fieldset class="pay-block" id="paymentBlock">
                   <legend class="co-label">¿Recibió el pago?</legend>
                   <div class="paymethods" aria-label="Confirmación de pago">
@@ -575,7 +584,7 @@
           <section class="close-card" aria-labelledby="closeTitle">
             <div class="close-card__head">
               <h2 id="closeTitle">Cuadre del día</h2>
-              <span class="close-card__tag">Detalle por tipo y parqueadero</span>
+              <span class="close-card__tag">Detalle por tipo de pago</span>
             </div>
             <div class="ledger" id="historyLedger">
               <div class="ledger__row">
@@ -615,12 +624,13 @@
 
           <div class="table-wrap">
             <table class="history-table">
-              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, hora de entrada, hora de salida, tiempo, valor y comprobante.</caption>
+              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, tipo de pago, hora de entrada, hora de salida, tiempo, valor y comprobante.</caption>
               <thead>
                 <tr>
                   <th scope="col">Placa</th>
                   <th scope="col">Vehículo</th>
                   <th scope="col">Parqueadero</th>
+                  <th scope="col">Pago</th>
                   <th scope="col">Entrada</th>
                   <th scope="col">Salida</th>
                   <th scope="col">Tiempo</th>
@@ -630,7 +640,7 @@
               </thead>
               <tbody id="historyBody">
                 <tr class="history-row">
-                  <td colspan="8">Cargando movimientos…</td>
+                  <td colspan="9">Cargando movimientos…</td>
                 </tr>
               </tbody>
             </table>
