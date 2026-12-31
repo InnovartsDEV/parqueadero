@@ -42,10 +42,8 @@
   const RECEIPT_BUSINESS = {
     name: 'Parqueadero Parque La Marina',
     address: 'Cl. 30, Cartagena de Indias, Bolívar',
-    nit: '1235044360-1',
-    phone: '6516685',
     schedule: 'LUNES A DOMINGO 6 AM - 10 PM',
-    footer: 'Web And Net S.A.S - Cartagena - Telefono: 605 6549711'
+    footer: 'Web And Net S.A.S - Cartagena'
   };
 
   const RECEIPT_RATES = {
@@ -252,7 +250,6 @@
       <header class="rs-head">
         <div class="rs-brand">${escapeHtml(RECEIPT_BUSINESS.name)}</div>
         <div>${escapeHtml(RECEIPT_BUSINESS.address)}</div>
-        <div class="rs-row rs-row--split"><span>NIT: ${escapeHtml(RECEIPT_BUSINESS.nit)}</span><span>Telefono(s): ${escapeHtml(RECEIPT_BUSINESS.phone)}</span></div>
       </header>
       <div class="rs-rule"></div>
       <div class="rs-title">${esSalida ? 'SALIDA DE VEHICULO' : 'ENTRADA DE VEHICULO'}</div>
@@ -851,6 +848,11 @@
 
   function initAdminShortcut() {
     const dates = $$('[data-current-date]');
+    const dialog = $('#adminDialog');
+    const form = $('#adminForm');
+    const passwordInput = $('#adminPassword');
+    const errorNode = $('#adminPasswordError');
+    const ADMIN_PASSWORD = 'yair12345';
     let clicks = 0;
     let timer = null;
 
@@ -867,7 +869,60 @@
       await setActor(admin);
       if (currentView === 'historial') loadHistory();
       if (currentView === 'tarifas') loadRates();
+      if (currentView === 'logs') loadLogs();
       showToast('Modo administrador activado.', 'ok');
+    }
+
+    function closeAdminDialog() {
+      if (dialog && dialog.open) dialog.close();
+    }
+
+    function openAdminDialog() {
+      if (!dialog) return;
+      if (errorNode) errorNode.textContent = '';
+      if (passwordInput) {
+        passwordInput.value = '';
+        passwordInput.removeAttribute('aria-invalid');
+      }
+      if (!dialog.open) dialog.showModal();
+      window.setTimeout(() => { if (passwordInput) passwordInput.focus(); }, 0);
+    }
+
+    if (dialog) {
+      document.addEventListener('click', (event) => {
+        if (event.target.closest('[data-close-admin]') || event.target === dialog) {
+          closeAdminDialog();
+        }
+      });
+      dialog.addEventListener('close', () => {
+        if (passwordInput) passwordInput.value = '';
+        if (errorNode) errorNode.textContent = '';
+      });
+    }
+
+    if (passwordInput) {
+      passwordInput.addEventListener('input', () => {
+        if (errorNode) errorNode.textContent = '';
+        passwordInput.removeAttribute('aria-invalid');
+      });
+    }
+
+    if (form) {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const value = passwordInput ? passwordInput.value : '';
+        if (value !== ADMIN_PASSWORD) {
+          if (errorNode) errorNode.textContent = 'Contraseña incorrecta.';
+          if (passwordInput) {
+            passwordInput.setAttribute('aria-invalid', 'true');
+            passwordInput.value = '';
+            passwordInput.focus();
+          }
+          return;
+        }
+        closeAdminDialog();
+        await activateAdmin();
+      });
     }
 
     dates.forEach((node) => {
@@ -876,7 +931,7 @@
         window.clearTimeout(timer);
         if (clicks >= 5) {
           clicks = 0;
-          activateAdmin();
+          openAdminDialog();
           return;
         }
         timer = window.setTimeout(() => { clicks = 0; }, 1600);
@@ -903,6 +958,15 @@
 
   async function setActor(actor) {
     state.actor = actor || null;
+    try {
+      if (state.actor && state.actor.perfil !== 'ADMINISTRADOR') {
+        window.localStorage.setItem(ACTOR_KEY, state.actor.id);
+      } else if (!state.actor) {
+        window.localStorage.removeItem(ACTOR_KEY);
+      }
+    } catch (error) {
+      /* sin almacenamiento local */
+    }
     applyActorToUI();
     if ((currentView === 'tarifas' || currentView === 'logs') && !isAdminActor()) {
       showView(state.actor ? 'entrada' : 'registro', { writeHash: true });
@@ -956,6 +1020,26 @@
     }
   }
 
+  function renderActorSelect() {
+    const selects = [$('#entryActorSelect'), $('#exitActorSelect')].filter(Boolean);
+    if (selects.length) {
+      const operadores = state.actores.filter((actor) => actor.perfil !== 'ADMINISTRADOR');
+      const actorEsOperador = Boolean(state.actor && state.actor.perfil !== 'ADMINISTRADOR');
+      let options = '';
+      if (!actorEsOperador) options += '<option value="">Selecciona un operador…</option>';
+      options += operadores.length
+        ? operadores.map((actor) => (
+            `<option value="${escapeHtml(actor.id)}">${escapeHtml(actorName(actor))} · ${escapeHtml(perfilLabel(actor.perfil))}</option>`
+          )).join('')
+        : '<option value="">Sin operadores activos</option>';
+      selects.forEach((select) => {
+        select.innerHTML = options;
+        select.value = actorEsOperador ? state.actor.id : '';
+      });
+    }
+    updateActorInfo();
+  }
+
   async function loadActores() {
     await loadTiposDocumento();
     renderRegistroPreviewSafe();
@@ -974,8 +1058,15 @@
       showToast(errorMessage(error), 'error');
     }
 
-    // Siempre se exige registrar al operador del turno antes de operar.
-    await setActor(null);
+    const operadores = state.actores.filter((item) => item.perfil !== 'ADMINISTRADOR');
+    let storedId = null;
+    try { storedId = window.localStorage.getItem(ACTOR_KEY); } catch (error) { storedId = null; }
+
+    let actor = storedId ? operadores.find((item) => item.id === storedId) : null;
+    if (!actor) actor = operadores[0] || null;
+
+    await setActor(actor || null);
+    renderActorSelect();
   }
 
   function renderRegistroPreviewSafe() {
@@ -1038,6 +1129,23 @@
         return;
       }
 
+      async function findExistingOperador() {
+        const match = (list) => list.find((item) => (
+          item.perfil !== 'ADMINISTRADOR'
+          && String(item.tipo_documento || '').toUpperCase() === tipo
+          && String(item.cedula || '').toUpperCase() === numero
+        )) || null;
+        let existing = match(state.actores);
+        if (existing) return existing;
+        try {
+          state.actores = await call('listar_actores_disponibles');
+          existing = match(state.actores);
+        } catch (error) {
+          /* sin recarga */
+        }
+        return existing;
+      }
+
       const button = $('#registerOperatorBtn');
       if (button) button.disabled = true;
       try {
@@ -1055,6 +1163,18 @@
         renderOperatorCard();
         showToast(`Operador registrado: ${actorName(creado)}`, 'ok');
       } catch (error) {
+        if (error && error.codigo === 'DOCUMENTO_DUPLICADO') {
+          const existente = await findExistingOperador();
+          if (existente) {
+            await setActor(existente);
+            renderActorSelect();
+            form.reset();
+            [tipoSelect, numberInput, nameInput].forEach((input) => invalidate(input, false));
+            renderOperatorCard();
+            showToast(`El operador ya estaba registrado. Se activó ${actorName(existente)}.`, 'ok');
+            return;
+          }
+        }
         if (error && error.campo === 'numero_documento' && numberInput) {
           invalidate(numberInput, true);
           numberInput.focus();
@@ -1498,7 +1618,9 @@
         filtros: {}
       });
       state.vehicles = report;
-      state.patioVehiculos = report.vehiculos.filter((item) => item.estado === 'EN_PATIO');
+      state.patioVehiculos = report.vehiculos.filter((item) => (
+        item.estado === 'EN_PATIO' || !item.salida_en
+      ));
       renderPatio(state.patioVehiculos);
       updatePatioCount(report.en_patio);
     } catch (error) {
@@ -2287,8 +2409,14 @@
         })
       ]);
       state.vehicles = vehicles;
+      state.patioVehiculos = vehicles.vehiculos.filter((item) => (
+        item.estado === 'EN_PATIO' || !item.salida_en
+      ));
       updatePatioCount(vehicles.en_patio);
       updateHistorySidebarCount(report.cantidad_salidas);
+      if (currentView === 'patio') {
+        renderPatio(state.patioVehiculos);
+      }
       if (currentView === 'historial' && state.report) {
         state.report = report;
         renderHistory();

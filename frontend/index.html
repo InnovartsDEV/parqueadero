@@ -830,6 +830,35 @@
     </div>
   </dialog>
 
+  <dialog class="modal" id="adminDialog" aria-labelledby="adminTitle">
+    <div class="modal__card" role="document">
+      <div class="modal__head">
+        <div>
+          <p class="modal__eyebrow">Acceso restringido</p>
+          <h2 id="adminTitle">Modo administrador</h2>
+        </div>
+        <button type="button" class="iconbtn" data-close-admin aria-label="Cerrar">
+          <svg class="ico" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+
+      <p class="modal__lede">Ingresa la contraseña para activar el modo administrador.</p>
+
+      <form id="adminForm" novalidate>
+        <div class="field">
+          <label for="adminPassword">Contraseña</label>
+          <input class="input" id="adminPassword" name="adminPassword" type="password" autocomplete="current-password" maxlength="100" required>
+          <p class="field__hint is-error" id="adminPasswordError" role="status"></p>
+        </div>
+
+        <div class="modal__actions">
+          <button type="button" class="btn btn--quiet" data-close-admin>Cancelar</button>
+          <button type="submit" class="btn btn--primary" id="adminSubmit">Ingresar</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
   <div id="printArea" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
