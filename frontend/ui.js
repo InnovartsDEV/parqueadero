@@ -1781,7 +1781,7 @@
       return new Date(now.getFullYear(), now.getMonth(), now.getDate(), time.hours, time.minutes, time.seconds);
     }
 
-    match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/i.exec(text);
+    match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})[:\s](\d{1,2}):(\d{2})(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/i.exec(text);
     if (match) {
       const day = Number(match[1]);
       const month = Number(match[2]);
@@ -1881,7 +1881,7 @@
       const ingreso = parseImportDateTime(row[colHora]);
       let ingresoFuturo = false;
       if (!ingreso) {
-        errors.push(`${prefix}: hora de entrada inválida (usa DD/MM/YY HH:MM:SS).`);
+        errors.push(`${prefix}: hora de entrada inválida (usa DD/MM/YYYY:HH:MM:SS).`);
       } else if (ingreso.getTime() > Date.now() + 1000) {
         ingresoFuturo = true;
         errors.push(`${prefix}: la hora de entrada no puede ser futura.`);
@@ -1925,11 +1925,11 @@
       const workbook = XLSX.utils.book_new();
       const data = XLSX.utils.aoa_to_sheet([
         ENTRY_IMPORT_HEADERS,
-        ['VEHICULO', 'ABC123', 'A', '30/12/26 06:15:00'],
-        ['MOTO', 'XYZ789', 'B', '30/12/26 07:30:00'],
-        ['VEHICULO', 'QWE456', 'A', '30/12/26 08:45:00']
+        ['VEHICULO', 'ABC123', 'A', '30/12/2026:06:15:00'],
+        ['MOTO', 'XYZ789', 'B', '30/12/2026:07:30:00'],
+        ['VEHICULO', 'QWE456', 'A', '30/12/2026:08:45:00']
       ]);
-      data['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }];
+      data['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 22 }];
       XLSX.utils.book_append_sheet(workbook, data, 'Datos');
 
       const help = XLSX.utils.aoa_to_sheet([
@@ -1938,14 +1938,14 @@
         ['2. Tipo de vehiculo: VEHICULO o MOTO.'],
         ['3. Placa: sin espacios (ejemplo: ABC123).'],
         ['4. Parque: A o B.'],
-        ['5. Hora de entrada: DD/MM/YY HH:MM:SS (24 horas). Ejemplo: 30/12/26 08:30:00.'],
+        ['5. Hora de entrada: DD/MM/YYYY:HH:MM:SS (también DD/MM/YY). Ejemplo: 30/12/2026:06:07:29.'],
         ['Ejemplo:'],
         ENTRY_IMPORT_HEADERS,
-        ['VEHICULO', 'ABC123', 'A', '30/12/26 06:15:00'],
-        ['MOTO', 'XYZ789', 'B', '30/12/26 07:30:00'],
-        ['VEHICULO', 'QWE456', 'A', '30/12/26 08:45:00']
+        ['VEHICULO', 'ABC123', 'A', '30/12/2026:06:15:00'],
+        ['MOTO', 'XYZ789', 'B', '30/12/2026:07:30:00'],
+        ['VEHICULO', 'QWE456', 'A', '30/12/2026:08:45:00']
       ]);
-      help['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }];
+      help['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 22 }];
       XLSX.utils.book_append_sheet(workbook, help, 'Instrucciones');
 
       const bytes = new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }));
