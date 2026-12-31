@@ -1828,9 +1828,10 @@
     return text === 'A' || text === 'B' ? text : '';
   }
 
-  function parseEntryImportRows(rows) {
+  function parseEntryImportRows(rows, placasRegistradas = new Set()) {
     const errors = [];
     const entries = [];
+    const seenPlates = new Set();
     if (!Array.isArray(rows) || !rows.length) {
       return { entries, errors: ['El archivo está vacío.'] };
     }
@@ -1850,32 +1851,43 @@
       const row = rows[index] || [];
       if (!row.some((cell) => cell !== '' && cell != null)) continue;
       const rowNumber = index + 1;
+      const placa = normalizePlate(row[colPlaca]);
+      const placaRef = placa || '(vacía)';
+      const prefix = `Fila ${rowNumber} - Placa ${placaRef}`;
 
       const tipo = normalizeImportVehicleType(row[colTipo]);
       if (!tipo) {
-        errors.push(`Fila ${rowNumber}: tipo de vehículo inválido (usa VEHICULO o MOTO).`);
+        errors.push(`${prefix}: tipo de vehículo inválido (usa VEHICULO o MOTO).`);
       }
 
-      const placa = normalizePlate(row[colPlaca]);
-      if (placa.length < 5 || placa.length > 8) {
-        errors.push(`Fila ${rowNumber}: placa inválida.`);
+      let placaValida = placa.length >= 5 && placa.length <= 8;
+      if (!placaValida) {
+        errors.push(`${prefix}: la placa no es válida.`);
+      } else if (seenPlates.has(placa)) {
+        placaValida = false;
+        errors.push(`${prefix}: la placa está repetida en el archivo.`);
+      } else if (placasRegistradas.has(placa)) {
+        placaValida = false;
+        errors.push(`${prefix}: la placa ya está registrada.`);
+      } else {
+        seenPlates.add(placa);
       }
 
       const parqueadero = normalizeImportPark(row[colParque]);
       if (!parqueadero) {
-        errors.push(`Fila ${rowNumber}: parque inválido (usa A o B).`);
+        errors.push(`${prefix}: parque inválido (usa A o B).`);
       }
 
       const ingreso = parseImportDateTime(row[colHora]);
       let ingresoFuturo = false;
       if (!ingreso) {
-        errors.push(`Fila ${rowNumber}: hora de entrada inválida.`);
+        errors.push(`${prefix}: hora de entrada inválida (usa DD/MM/YY HH:MM:SS).`);
       } else if (ingreso.getTime() > Date.now() + 1000) {
         ingresoFuturo = true;
-        errors.push(`Fila ${rowNumber}: la hora de entrada no puede ser futura.`);
+        errors.push(`${prefix}: la hora de entrada no puede ser futura.`);
       }
 
-      if (tipo && placa.length >= 5 && placa.length <= 8 && parqueadero && ingreso && !ingresoFuturo) {
+      if (tipo && placaValida && parqueadero && ingreso && !ingresoFuturo) {
         entries.push({
           rowNumber,
           placa,
@@ -1911,7 +1923,12 @@
     if (button) button.disabled = true;
     try {
       const workbook = XLSX.utils.book_new();
-      const data = XLSX.utils.aoa_to_sheet([ENTRY_IMPORT_HEADERS]);
+      const data = XLSX.utils.aoa_to_sheet([
+        ENTRY_IMPORT_HEADERS,
+        ['VEHICULO', 'ABC123', 'A', '30/12/26 06:15:00'],
+        ['MOTO', 'XYZ789', 'B', '30/12/26 07:30:00'],
+        ['VEHICULO', 'QWE456', 'A', '30/12/26 08:45:00']
+      ]);
       data['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }];
       XLSX.utils.book_append_sheet(workbook, data, 'Datos');
 
@@ -1921,11 +1938,12 @@
         ['2. Tipo de vehiculo: VEHICULO o MOTO.'],
         ['3. Placa: sin espacios (ejemplo: ABC123).'],
         ['4. Parque: A o B.'],
-        ['5. Hora de entrada: HH:MM o HH:MM:SS. Si necesitas otra fecha usa DD/MM/AAAA HH:MM.'],
+        ['5. Hora de entrada: DD/MM/YY HH:MM:SS (24 horas). Ejemplo: 30/12/26 08:30:00.'],
         ['Ejemplo:'],
         ENTRY_IMPORT_HEADERS,
-        ['VEHICULO', 'ABC123', 'A', '08:30'],
-        ['MOTO', 'XYZ789', 'B', '14:45:00']
+        ['VEHICULO', 'ABC123', 'A', '30/12/26 06:15:00'],
+        ['MOTO', 'XYZ789', 'B', '30/12/26 07:30:00'],
+        ['VEHICULO', 'QWE456', 'A', '30/12/26 08:45:00']
       ]);
       help['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }];
       XLSX.utils.book_append_sheet(workbook, help, 'Instrucciones');
@@ -1966,7 +1984,18 @@
       const sheetName = workbook.SheetNames.includes('Datos') ? 'Datos' : workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
-      const { entries, errors } = parseEntryImportRows(rows);
+      setEntryImportStatus('Validando placas...');
+      const vehiclesReport = await call('generar_reporte_vehiculos', {
+        actor_id: state.actor.id,
+        filtros: {}
+      });
+      const placasRegistradas = new Set(
+        (vehiclesReport.vehiculos || [])
+          .filter((item) => item.estado === 'EN_PATIO' || !item.salida_en)
+          .map((item) => normalizePlate(item.placa))
+          .filter(Boolean)
+      );
+      const { entries, errors } = parseEntryImportRows(rows, placasRegistradas);
       if (errors.length) {
         const shown = errors.slice(0, 10).join('\n');
         const extra = errors.length > 10 ? `\n... y ${errors.length - 10} errores más` : '';
@@ -1992,7 +2021,7 @@
           });
           imported += 1;
         } catch (error) {
-          importErrors.push(`Fila ${entry.rowNumber}: ${errorMessage(error)}`);
+          importErrors.push(`Fila ${entry.rowNumber} - Placa ${entry.placa}: ${errorMessage(error)}`);
         }
       }
 
