@@ -5,7 +5,7 @@ use crate::models::{
     ArchivoExportadoDto, FiltroAplicadoDto, FiltroReporteInput, Modalidad, Parqueadero,
     ReporteRecaudoDto, ReporteVehiculosDto, SalidaRecaudoDto, TipoVehiculo, VehiculoReporteDto,
 };
-use crate::tiempo::{formatear_pesos, Reloj};
+use crate::tiempo::{formatear_duracion, formatear_pesos, Reloj};
 use crate::validation::{parse_parqueadero, parse_tipo_vehiculo};
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -121,7 +121,8 @@ fn construir_reporte_recaudo(
     filtros: &FiltrosResueltos,
 ) -> Result<ReporteRecaudoDto, AppError> {
     let mut stmt = conn.prepare(
-        "SELECT s.id, s.codigo, s.salida_en, i.placa, i.tipo_vehiculo, i.parqueadero, s.modalidad,
+        "SELECT s.id, s.codigo, s.salida_en, i.ingreso_en, s.segundos_permanencia,
+                i.placa, i.tipo_vehiculo, i.parqueadero, s.modalidad,
                 s.horas_cobradas, s.valor_tarifa, s.total, u.email, u.cedula
          FROM salidas s
          JOIN ingresos i ON i.id = s.ingreso_id
@@ -145,14 +146,16 @@ fn construir_reporte_recaudo(
                 fila.get::<_, String>(1)?,
                 fila.get::<_, String>(2)?,
                 fila.get::<_, String>(3)?,
-                fila.get::<_, String>(4)?,
+                fila.get::<_, i64>(4)?,
                 fila.get::<_, String>(5)?,
                 fila.get::<_, String>(6)?,
-                fila.get::<_, i64>(7)?,
-                fila.get::<_, i64>(8)?,
+                fila.get::<_, String>(7)?,
+                fila.get::<_, String>(8)?,
                 fila.get::<_, i64>(9)?,
-                fila.get::<_, String>(10)?,
-                fila.get::<_, String>(11)?,
+                fila.get::<_, i64>(10)?,
+                fila.get::<_, i64>(11)?,
+                fila.get::<_, String>(12)?,
+                fila.get::<_, String>(13)?,
             ))
         },
     )?;
@@ -164,6 +167,8 @@ fn construir_reporte_recaudo(
             salida_id,
             codigo_salida,
             salida_en,
+            ingreso_en,
+            segundos_permanencia,
             placa,
             tipo,
             parque,
@@ -187,6 +192,8 @@ fn construir_reporte_recaudo(
             codigo_salida,
             fecha_salida,
             hora_salida,
+            ingreso_en,
+            permanencia_texto: formatear_duracion(segundos_permanencia),
             placa,
             tipo_vehiculo: parse_tipo_bd(&tipo)?,
             parqueadero: parse_parque_bd(&parque)?,

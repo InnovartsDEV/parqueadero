@@ -1,0 +1,46 @@
+# Dependencias y builds
+node_modules/
+dist/
+**/target/
+src-tauri/gen/
+src-tauri/icons/*.icns
+
+# Bases SQLite locales de ejecución (no el prototipo versionado en db/)
+/garita.db
+/garita.db-*
+src-tauri/garita.db
+src-tauri/garita.db-*
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Entorno y secretos
+.env
+.env.*
+*.pem
+*.key
+
+# Logs y temporales
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+tmp/
+temp/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Editores / IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OpenCode local
+.opencode/

@@ -1,10 +1,13 @@
 /* ==========================================================================
-   Garita · Navegación del diseño
-   Solo cambia entre vistas, abre/cierra el sidebar angosto y muestra el
-   comprobante de ejemplo. No hay lógica de negocio ni persistencia.
+   Garita · Frontend conectado al backend Tauri + SQLite
+   Navegación, reloj y flujos de ingreso, patio, salida, historial y tarifas.
    ========================================================================== */
 (() => {
   'use strict';
+
+  const tauri = window.__TAURI__;
+  const hasBackend = Boolean(tauri && tauri.core && typeof tauri.core.invoke === 'function');
+  const ACTOR_KEY = 'garita.actor_id';
 
   const VIEWS = ['registro', 'entrada', 'patio', 'salida', 'historial', 'tarifas'];
   const TITLES = {
@@ -16,38 +19,156 @@
     tarifas: 'Tarifas · Garita'
   };
 
-  /* Catálogo de documentos para la vista Registro.
-     digits: solo números, se muestran con puntos de mil en la tarjeta.
-     alnum: letras y números en mayúscula, sin separadores. */
-  const REG_DOC_TYPES = {
-    RC:      { mode: 'digits', placeholder: 'Ej. 1088456721' },
-    TI:      { mode: 'digits', placeholder: 'Ej. 1088456721' },
-    CC:      { mode: 'digits', placeholder: 'Ej. 1020334556' },
-    NUIP:    { mode: 'digits', placeholder: 'Ej. 1088456721' },
-    TE:      { mode: 'digits', placeholder: 'Ej. 512345' },
-    CE:      { mode: 'digits', placeholder: 'Ej. 512345' },
-    PA:      { mode: 'alnum',  placeholder: 'Ej. AB123456' },
-    DIE:     { mode: 'alnum',  placeholder: 'Ej. AB123456' },
-    PEP:     { mode: 'alnum',  placeholder: 'Ej. 1234567' },
-    PPT:     { mode: 'alnum',  placeholder: 'Ej. 1234567890' },
-    PTP:     { mode: 'alnum',  placeholder: 'Ej. 1234567' },
-    SC:      { mode: 'alnum',  placeholder: 'Ej. SC123456' },
-    CD:      { mode: 'alnum',  placeholder: 'Ej. CD123456' },
-    PONU:    { mode: 'alnum',  placeholder: 'Ej. AB123456' },
-    NIT:     { mode: 'digits', placeholder: 'Ej. 901234567' },
-    'NIT-EX': { mode: 'alnum', placeholder: 'Ej. AB123456789' },
-    CNV:     { mode: 'digits', placeholder: 'Ej. 1234567890' },
-    OTRO:    { mode: 'alnum',  placeholder: 'Ej. ABC123456' }
+  const state = {
+    actores: [],
+    actor: null,
+    catalogo: null,
+    parametros: [],
+    entryTipo: 'VEHICULO',
+    preview: null,
+    pendingExit: null,
+    report: null,
+    vehicles: null,
+    historyTipo: '',
+    historyQuery: '',
+    ticket: null,
+    booting: true
   };
 
-  const body = document.body;
-  const main = document.getElementById('main');
-  const sidebar = document.getElementById('appSidebar');
-  const openSidebarButton = document.getElementById('openSidebar');
-  const views = Array.from(document.querySelectorAll('[data-view]'));
-  const viewLinks = Array.from(document.querySelectorAll('.side-link[data-view-link]'));
-  const drawerQuery = window.matchMedia('(max-width: 1279px)');
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
+  /* ========================================================================
+     Utilidades
+     ======================================================================== */
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtPesos(value) {
+    const number = Number(value) || 0;
+    const negative = number < 0;
+    const digits = String(Math.abs(Math.trunc(number))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return `${negative ? '-$ ' : '$ '}${digits}`;
+  }
+
+  function fmtMiles(value) {
+    return String(Math.abs(Math.trunc(Number(value) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function fmtDoc(value) {
+    return String(value || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function pad2(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function parseBd(text) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(text || ''));
+    if (!match) return null;
+    return new Date(
+      Number(match[1]), Number(match[2]) - 1, Number(match[3]),
+      Number(match[4]), Number(match[5]), Number(match[6])
+    );
+  }
+
+  function fmtTime(text) {
+    const date = parseBd(text);
+    return date ? `${pad2(date.getHours())}:${pad2(date.getMinutes())}` : '—';
+  }
+
+  function fmtTicketDate(text) {
+    const date = parseBd(text);
+    if (!date) return String(text || '—');
+    return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+  }
+
+  function fmtDuration(seconds) {
+    const total = Math.max(0, Math.trunc(Number(seconds) || 0));
+    if (total < 60) return `${total} s`;
+    const minutes = Math.floor(total / 60);
+    if (minutes < 60) return `${minutes} min`;
+    return `${Math.floor(minutes / 60)} h ${pad2(minutes % 60)} min`;
+  }
+
+  function todayISO() {
+    const now = new Date();
+    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  }
+
+  function normalizePlate(value) {
+    return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  }
+
+  function displayPlate(plate) {
+    const clean = String(plate || '');
+    return clean.length === 6 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : (clean || '—');
+  }
+
+  function tipoLabel(tipo) {
+    return tipo === 'MOTO' ? 'Moto' : 'Vehículo';
+  }
+
+  function tipoIcon(tipo) {
+    return tipo === 'MOTO' ? '#i-motorcycle' : '#i-car';
+  }
+
+  function modalidadLabel(modalidad) {
+    return modalidad === 'TARIFA_UNICA' ? 'Tarifa única' : 'Hora o fracción';
+  }
+
+  function perfilLabel(perfil) {
+    return perfil === 'ADMINISTRADOR' ? 'Administrador' : 'Operador';
+  }
+
+  function errorMessage(error) {
+    if (!error) return 'Ocurrió un error desconocido.';
+    if (typeof error === 'string') return error;
+    return error.mensaje || error.message || JSON.stringify(error);
+  }
+
+  async function call(command, args = {}) {
+    if (!hasBackend) {
+      throw {
+        codigo: 'SIN_BACKEND',
+        mensaje: 'Abre la aplicación de escritorio (Tauri) para conectarse al backend SQLite.'
+      };
+    }
+    return tauri.core.invoke(command, args);
+  }
+
+  let toastTimer = null;
+  function showToast(message, kind = 'info') {
+    const node = $('#toast');
+    if (!node) return;
+    node.textContent = message;
+    node.hidden = false;
+    node.className = `toast is-visible toast--${kind}`;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      node.classList.remove('is-visible');
+      node.hidden = true;
+    }, 4200);
+  }
+
+  /* ========================================================================
+     Navegación, reloj y diálogo de tiquete
+     ======================================================================== */
+
+  const body = document.body;
+  const main = $('#main');
+  const sidebar = $('#appSidebar');
+  const openSidebarButton = $('#openSidebar');
+  const views = $$('[data-view]');
+  const viewLinks = $$('.side-link[data-view-link]');
+  const drawerQuery = window.matchMedia('(max-width: 1279px)');
   let currentView = 'registro';
 
   function viewFromHash() {
@@ -72,6 +193,7 @@
   }
 
   function showView(name, { focus = false, writeHash = false } = {}) {
+    if (!name) name = 'registro';
     currentView = name;
 
     views.forEach((view) => {
@@ -100,77 +222,54 @@
       window.scrollTo(0, 0);
       main.focus({ preventScroll: true });
     }
+
+    if (!state.booting) {
+      loadViewData(name);
+    }
   }
 
-  /* Navegación por hash: #/entrada, #/patio, #/salida, #/historial, #/tarifas */
-  window.addEventListener('hashchange', () => {
-    const next = viewFromHash();
-    if (!next) return;
-    const changed = next !== currentView;
-    showView(next, { focus: changed });
-  });
-
-  /* Sidebar en ventana angosta */
-  openSidebarButton.addEventListener('click', () => {
-    if (body.classList.contains('sidebar-open')) closeSidebar({ restoreFocus: true });
-    else openSidebar();
-  });
-
-  document.querySelector('[data-sidebar-close]').addEventListener('click', () => {
-    closeSidebar({ restoreFocus: true });
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && body.classList.contains('sidebar-open')) {
-      closeSidebar({ restoreFocus: true });
-    }
-  });
-
-  const onViewportChange = (event) => {
-    if (!event.matches) closeSidebar();
-  };
-  if (typeof drawerQuery.addEventListener === 'function') drawerQuery.addEventListener('change', onViewportChange);
-  else drawerQuery.addListener(onViewportChange);
-
-  /* Saltar al contenido sin cambiar de vista */
-  document.querySelectorAll('.skip-link').forEach((link) => {
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      closeSidebar();
-      main.focus();
+  function initNavigation() {
+    window.addEventListener('hashchange', () => {
+      const next = viewFromHash();
+      if (!next) return;
+      const changed = next !== currentView;
+      showView(next, { focus: changed });
     });
-  });
 
-  /* Formularios de muestra: no envían ni recargan mientras sea solo diseño */
-  document.addEventListener('submit', (event) => {
-    if (event.target instanceof HTMLFormElement) event.preventDefault();
-  });
+    openSidebarButton.addEventListener('click', () => {
+      if (body.classList.contains('sidebar-open')) closeSidebar({ restoreFocus: true });
+      else openSidebar();
+    });
 
-  /* Comprobante de ejemplo */
-  const receiptDialog = document.getElementById('receiptDialog');
+    $('[data-sidebar-close]').addEventListener('click', () => closeSidebar({ restoreFocus: true }));
 
-  document.addEventListener('click', (event) => {
-    const opener = event.target.closest('[data-open-receipt]');
-    if (opener && receiptDialog && !receiptDialog.open) {
-      receiptDialog.showModal();
-      return;
-    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && body.classList.contains('sidebar-open')) {
+        closeSidebar({ restoreFocus: true });
+      }
+    });
 
-    if (event.target.closest('[data-close-receipt]') || event.target === receiptDialog) {
-      if (receiptDialog && receiptDialog.open) receiptDialog.close();
-    }
-  });
+    const onViewportChange = (event) => { if (!event.matches) closeSidebar(); };
+    if (typeof drawerQuery.addEventListener === 'function') drawerQuery.addEventListener('change', onViewportChange);
+    else drawerQuery.addListener(onViewportChange);
 
-  /* Reloj local: sidebar, barra angosta y fechas de los encabezados */
+    $$('.skip-link').forEach((link) => {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        closeSidebar();
+        main.focus();
+      });
+    });
+  }
+
   function initLiveClock() {
-    const timeNodes = Array.from(document.querySelectorAll('[data-current-time]'));
-    const longDateNodes = Array.from(document.querySelectorAll('[data-current-date]'));
-    const shortDateNodes = Array.from(document.querySelectorAll('[data-current-date-short]'));
+    const timeNodes = $$('[data-current-time]');
+    const longDateNodes = $$('[data-current-date]');
+    const shortDateNodes = $$('[data-current-date-short]');
     if (!timeNodes.length && !longDateNodes.length && !shortDateNodes.length) return;
 
     const longDateFormatter = new Intl.DateTimeFormat('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
     const shortDateFormatter = new Intl.DateTimeFormat('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
-    const pad2 = (value) => String(value).padStart(2, '0');
 
     let lastTime = '';
     let lastLongDate = '';
@@ -206,12 +305,10 @@
         lastTime = time;
         timeNodes.forEach((node) => { node.textContent = time; });
       }
-
       if (longDate !== lastLongDate) {
         lastLongDate = longDate;
         longDateNodes.forEach((node) => { node.textContent = longDate; });
       }
-
       if (shortDate !== lastShortDate) {
         lastShortDate = shortDate;
         shortDateNodes.forEach((node) => { node.textContent = shortDate; });
@@ -222,95 +319,447 @@
     window.setInterval(tick, 1000);
   }
 
-  /* Registro: la tarjeta de la derecha refleja los campos en vivo */
-  function sanitizeRegDocNumber(docType, value) {
-    const config = REG_DOC_TYPES[docType] || REG_DOC_TYPES.CC;
-    const raw = String(value || '');
-    if (config.mode === 'digits') return raw.replace(/\D/g, '').slice(0, 12);
-    return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
-  }
+  function initTicketDialog() {
+    const dialog = $('#receiptDialog');
+    if (!dialog) return;
 
-  function formatRegDocNumber(docType, cleanNumber) {
-    const config = REG_DOC_TYPES[docType] || REG_DOC_TYPES.CC;
-    if (!cleanNumber) return '—';
-    return config.mode === 'digits'
-      ? cleanNumber.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-      : cleanNumber;
-  }
-
-  function initRegistroPreview() {
-    const nameInput = document.getElementById('regName');
-    const docTypeSelect = document.getElementById('regDocType');
-    const docNumberInput = document.getElementById('regDocNum');
-    const docHint = document.getElementById('regDocHint');
-    const cardName = document.getElementById('operatorCardName');
-    const cardDoc = document.getElementById('operatorCardDoc');
-
-    if (!nameInput || !docTypeSelect || !docNumberInput || !cardName || !cardDoc) return;
-
-    function currentDocType() {
-      return REG_DOC_TYPES[docTypeSelect.value] ? docTypeSelect.value : 'CC';
-    }
-
-    function syncDocField({ sanitize = true } = {}) {
-      const docType = currentDocType();
-      const config = REG_DOC_TYPES[docType];
-
-      docNumberInput.placeholder = config.placeholder;
-      docNumberInput.setAttribute('inputmode', config.mode === 'digits' ? 'numeric' : 'text');
-
-      if (docHint) {
-        docHint.textContent = config.mode === 'digits'
-          ? 'Solo números, sin puntos ni espacios.'
-          : 'Letras y números, sin espacios.';
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('[data-close-receipt]') || event.target === dialog) {
+        if (dialog.open) dialog.close();
       }
-
-      if (sanitize) {
-        const cleaned = sanitizeRegDocNumber(docType, docNumberInput.value);
-        if (docNumberInput.value !== cleaned) docNumberInput.value = cleaned;
-      }
-    }
-
-    function syncPreview() {
-      const name = nameInput.value.replace(/\s+/g, ' ').trim();
-      cardName.textContent = name || 'Nombre del operador';
-      cardName.classList.toggle('is-placeholder', !name);
-
-      const docType = currentDocType();
-      const cleanNumber = sanitizeRegDocNumber(docType, docNumberInput.value);
-      cardDoc.textContent = `${docType} · ${formatRegDocNumber(docType, cleanNumber)}`;
-      cardDoc.classList.toggle('is-placeholder', !cleanNumber);
-    }
-
-    nameInput.addEventListener('input', syncPreview);
-    docTypeSelect.addEventListener('change', () => {
-      syncDocField();
-      syncPreview();
-    });
-    docNumberInput.addEventListener('input', () => {
-      syncDocField();
-      syncPreview();
     });
 
-    syncDocField({ sanitize: false });
-    syncPreview();
+    $('#receiptPrint').addEventListener('click', () => {
+      const area = $('#printArea');
+      if (!area.textContent) return;
+      try {
+        window.print();
+      } catch (error) {
+        showToast('No se pudo abrir la impresión. Usa el texto del tiquete.', 'error');
+      }
+    });
+
+    $('#receiptMark').addEventListener('click', async () => {
+      const ticket = state.ticket;
+      if (!ticket || !state.actor) return;
+      const button = $('#receiptMark');
+      button.disabled = true;
+      try {
+        const updated = await call('marcar_tiquete_impreso', {
+          actor_id: state.actor.id,
+          tiquete_id: ticket.tiquete.id
+        });
+        ticket.tiquete = updated;
+        ticket.allowMark = false;
+        button.hidden = true;
+        $('#receiptMeta').textContent = `${ticket.meta} · Impreso`;
+        showToast('Tiquete marcado como impreso.', 'ok');
+      } catch (error) {
+        showToast(errorMessage(error), 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
   }
 
-  /* Entrada: la placa debe coincidir con su confirmación */
-  function normalizeEntryPlate(value) {
-    return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  function openTicket(tiquete, { title, meta, allowMark = true } = {}) {
+    const dialog = $('#receiptDialog');
+    if (!dialog) return;
+    state.ticket = { tiquete, meta: meta || '', allowMark: allowMark && tiquete.estado === 'PENDIENTE' };
+    $('#receiptTitle').textContent = title || 'Tiquete';
+    $('#receiptMeta').textContent = `${meta || ''}${tiquete.estado === 'IMPRESO' ? ' · Impreso' : ' · Pendiente de impresión'}`;
+    $('#ticketText').textContent = tiquete.contenido || '';
+    $('#printArea').textContent = tiquete.contenido || '';
+    $('#receiptMark').hidden = !state.ticket.allowMark;
+    $('#receiptPrint').hidden = !allowMark;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openReadOnlyReceipt(title, meta, text) {
+    const dialog = $('#receiptDialog');
+    if (!dialog) return;
+    state.ticket = null;
+    $('#receiptTitle').textContent = title;
+    $('#receiptMeta').textContent = meta;
+    $('#ticketText').textContent = text;
+    $('#printArea').textContent = text;
+    $('#receiptMark').hidden = true;
+    $('#receiptPrint').hidden = true;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  /* ========================================================================
+     Actores (registro de operador)
+     ======================================================================== */
+
+  function updateActorInfo() {
+    const select = $('#actorSelect');
+    const info = $('#actorInfoText');
+    if (!select || !info) return;
+    const actor = state.actores.find((item) => item.id === select.value);
+    if (!actor) {
+      info.textContent = 'Sin usuarios activos disponibles.';
+      return;
+    }
+    info.textContent = `${perfilLabel(actor.perfil)} · Correo ${actor.email} · Cédula ${fmtDoc(actor.cedula)}`;
+  }
+
+  function applyActorToUI() {
+    const actor = state.actor;
+    const cardName = $('#operatorCardName');
+    const cardDoc = $('#operatorCardDoc');
+    const sidebarActor = $('#sidebarActor');
+    const entryActor = $('#entryActor');
+    const exitActor = $('#exitActor');
+
+    if (!actor) {
+      if (cardName) cardName.textContent = 'Sin operador';
+      if (cardDoc) cardDoc.textContent = '—';
+      if (sidebarActor) sidebarActor.textContent = 'Sin operador';
+      if (entryActor) entryActor.innerHTML = 'Sin operador seleccionado. <a href="#/registro">Elegir operador</a>';
+      if (exitActor) exitActor.textContent = 'Sin operador';
+      return;
+    }
+
+    if (cardName) cardName.textContent = actor.email;
+    if (cardDoc) cardDoc.textContent = `${perfilLabel(actor.perfil)} · Cédula ${fmtDoc(actor.cedula)}`;
+    if (sidebarActor) sidebarActor.textContent = actor.email;
+    if (entryActor) {
+      entryActor.innerHTML = `<strong>${escapeHtml(actor.email)}</strong> · ${escapeHtml(perfilLabel(actor.perfil))} · Cédula ${escapeHtml(fmtDoc(actor.cedula))}. <a href="#/registro">Cambiar</a>`;
+    }
+    if (exitActor) exitActor.textContent = `${actor.email} · Cédula ${fmtDoc(actor.cedula)}`;
+  }
+
+  async function setActor(actor) {
+    state.actor = actor || null;
+    if (state.actor) {
+      try { window.localStorage.setItem(ACTOR_KEY, state.actor.id); } catch (error) { /* sin almacenamiento */ }
+    }
+    applyActorToUI();
+
+    state.catalogo = null;
+    state.parametros = [];
+    state.pendingExit = null;
+    clearPreview();
+
+    if (!state.actor) {
+      renderRatesSummary();
+      updateEntryRates();
+      return;
+    }
+
+    try {
+      state.catalogo = await call('obtener_catalogo', { actor_id: state.actor.id });
+    } catch (error) {
+      showToast(errorMessage(error), 'error');
+    }
+
+    if (state.actor.perfil === 'ADMINISTRADOR') {
+      try {
+        state.parametros = await call('listar_parametros', { actor_id: state.actor.id });
+      } catch (error) {
+        state.parametros = [];
+      }
+    }
+
+    renderRatesSummary();
+    updateEntryRates();
+    if (currentView === 'tarifas' && !state.booting) loadRates();
+  }
+
+  function renderActorSelect() {
+    const select = $('#actorSelect');
+    if (!select) return;
+    if (!state.actores.length) {
+      select.innerHTML = '<option value="">Sin usuarios activos</option>';
+      updateActorInfo();
+      return;
+    }
+    select.innerHTML = state.actores.map((actor) => (
+      `<option value="${escapeHtml(actor.id)}">${escapeHtml(actor.email)} · ${escapeHtml(perfilLabel(actor.perfil))}</option>`
+    )).join('');
+    if (state.actor) select.value = state.actor.id;
+    updateActorInfo();
+  }
+
+  async function loadActores() {
+    if (!hasBackend) {
+      const select = $('#actorSelect');
+      if (select) select.innerHTML = '<option value="">Backend no disponible</option>';
+      const info = $('#actorInfoText');
+      if (info) info.textContent = 'Abre Garita como aplicación de escritorio (Tauri) para conectarse a la base SQLite.';
+      const hint = $('#actorHint');
+      if (hint) hint.textContent = 'Modo navegador: la interfaz está disponible, pero las operaciones requieren el ejecutable de escritorio.';
+      return;
+    }
+
+    try {
+      state.actores = await call('listar_actores_disponibles');
+    } catch (error) {
+      state.actores = [];
+      showToast(errorMessage(error), 'error');
+    }
+
+    let storedId = null;
+    try { storedId = window.localStorage.getItem(ACTOR_KEY); } catch (error) { storedId = null; }
+
+    let actor = state.actores.find((item) => item.id === storedId);
+    if (!actor) actor = state.actores.find((item) => item.perfil === 'ADMINISTRADOR');
+    if (!actor) actor = state.actores[0] || null;
+
+    renderActorSelect();
+    await setActor(actor);
+    renderActorSelect();
+  }
+
+  function initActorForm() {
+    const form = $('#registroForm');
+    const select = $('#actorSelect');
+    if (select) {
+      select.addEventListener('change', updateActorInfo);
+    }
+    if (form) {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!hasBackend) {
+          showToast('El backend solo está disponible en la aplicación de escritorio.', 'error');
+          return;
+        }
+        const actor = state.actores.find((item) => item.id === select.value);
+        if (!actor) {
+          showToast('Selecciona un usuario activo.', 'error');
+          return;
+        }
+        await setActor(actor);
+        showToast(`Operador activo: ${actor.email}`, 'ok');
+      });
+    }
+  }
+
+  /* ========================================================================
+     Tarifas / parámetros
+     ======================================================================== */
+
+  function parametroFor(parqueadero, tipo) {
+    return state.parametros.find((item) => item.parqueadero === parqueadero && item.tipo_vehiculo === tipo) || null;
+  }
+
+  function rateText(parametro) {
+    if (!parametro) return 'Tarifa vigente';
+    return parametro.modalidad === 'TARIFA_UNICA'
+      ? `${fmtPesos(parametro.valor)} única`
+      : `${fmtPesos(parametro.valor)}/h`;
+  }
+
+  function updateEntryRates() {
+    const parqueadero = $('#entryParqueadero') ? $('#entryParqueadero').value : 'A';
+    $$('[data-rate-tipo]').forEach((node) => {
+      const tipo = node.dataset.rateTipo;
+      const parametro = parametroFor(parqueadero, tipo);
+      if (parametro) {
+        node.textContent = rateText(parametro);
+      } else if (state.actor && state.actor.perfil === 'ADMINISTRADOR') {
+        node.textContent = 'Sin tarifa';
+      } else {
+        node.textContent = 'Tarifa vigente';
+      }
+    });
+  }
+
+  function renderRatesSummary() {
+    const container = $('#salidaRates');
+    if (!container) return;
+    if (!state.parametros.length) {
+      container.innerHTML = `
+        <div class="rate-mini__row">
+          <span><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Vehículo</span>
+          <strong>Tarifa vigente</strong>
+        </div>
+        <div class="rate-mini__row">
+          <span><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span>
+          <strong>Tarifa vigente</strong>
+        </div>`;
+      return;
+    }
+
+    const orden = { VEHICULO: 0, MOTO: 1 };
+    const rows = state.parametros.slice().sort((a, b) => (
+      String(a.parqueadero).localeCompare(String(b.parqueadero))
+      || (orden[a.tipo_vehiculo] ?? 9) - (orden[b.tipo_vehiculo] ?? 9)
+    ));
+    container.innerHTML = rows.map((item) => `
+      <div class="rate-mini__row">
+        <span>
+          <svg class="ico" aria-hidden="true"><use href="${tipoIcon(item.tipo_vehiculo)}"></use></svg>
+          ${escapeHtml(item.parqueadero)} · ${escapeHtml(tipoLabel(item.tipo_vehiculo))}
+        </span>
+        <strong>${escapeHtml(rateText(item))}</strong>
+      </div>`).join('');
+  }
+
+  function renderRatesForm(parametros) {
+    const grid = $('#ratesGrid');
+    if (!grid) return;
+    if (!parametros.length) {
+      grid.innerHTML = '<p class="field__hint">No hay parámetros de tarifa registrados.</p>';
+      return;
+    }
+
+    grid.innerHTML = parametros.map((item) => {
+      const idValue = `rate_${item.parqueadero}_${item.tipo_vehiculo}`;
+      const idModalidad = `mod_${item.parqueadero}_${item.tipo_vehiculo}`;
+      const label = `Parqueadero ${item.parqueadero} · ${tipoLabel(item.tipo_vehiculo)}`;
+      return `
+        <div class="rate-field" data-parqueadero="${escapeHtml(item.parqueadero)}" data-tipo="${escapeHtml(item.tipo_vehiculo)}" data-original-modalidad="${escapeHtml(item.modalidad)}" data-original-valor="${escapeHtml(item.valor)}">
+          <label class="rate-field__type" for="${idValue}">
+            <svg class="ico" aria-hidden="true"><use href="${tipoIcon(item.tipo_vehiculo)}"></use></svg>
+            ${escapeHtml(label)}
+          </label>
+          <div class="money-input">
+            <span class="money-input__prefix" aria-hidden="true">$</span>
+            <input id="${idValue}" type="number" inputmode="numeric" min="1" max="1000000" step="100" value="${escapeHtml(item.valor)}" aria-label="Valor de tarifa para ${escapeHtml(label)}">
+            <span class="money-input__suffix" aria-hidden="true">COP</span>
+          </div>
+          <div class="field">
+            <label class="field__hint" for="${idModalidad}">Modalidad</label>
+            <div class="select-wrap">
+              <select id="${idModalidad}">
+                <option value="HORA_FRACCION" ${item.modalidad === 'HORA_FRACCION' ? 'selected' : ''}>Hora o fracción</option>
+                <option value="TARIFA_UNICA" ${item.modalidad === 'TARIFA_UNICA' ? 'selected' : ''}>Tarifa única</option>
+              </select>
+              <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  async function loadRates() {
+    const grid = $('#ratesGrid');
+    const notice = $('#ratesNotice');
+    const save = $('#saveRates');
+    if (!grid) return;
+
+    if (!state.actor) {
+      grid.innerHTML = '<p class="field__hint">Selecciona un operador en Registro.</p>';
+      if (save) save.disabled = true;
+      return;
+    }
+
+    if (state.actor.perfil !== 'ADMINISTRADOR') {
+      grid.innerHTML = '<p class="field__hint">Las tarifas solo las puede consultar y modificar un administrador.</p>';
+      if (notice) notice.textContent = `El operador ${state.actor.email} no tiene permisos para modificar parámetros.`;
+      if (save) save.disabled = true;
+      return;
+    }
+
+    try {
+      state.parametros = await call('listar_parametros', { actor_id: state.actor.id });
+    } catch (error) {
+      grid.innerHTML = `<p class="field__hint">${escapeHtml(errorMessage(error))}</p>`;
+      return;
+    }
+
+    if (notice) notice.textContent = 'Los cambios quedan registrados en el log de auditoría y aplican a los cobros confirmados desde ese momento.';
+    if (save) save.disabled = false;
+    renderRatesForm(state.parametros);
+    renderRatesSummary();
+    updateEntryRates();
+  }
+
+  function initRatesForm() {
+    const form = $('#ratesForm');
+    if (!form) return;
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!state.actor || state.actor.perfil !== 'ADMINISTRADOR') {
+        showToast('Solo un administrador puede guardar tarifas.', 'error');
+        return;
+      }
+      const fields = $$('.rate-field', $('#ratesGrid'));
+      const updates = [];
+      for (const field of fields) {
+        const parqueadero = field.dataset.parqueadero;
+        const tipo = field.dataset.tipo;
+        const valor = Number(field.querySelector('input[type="number"]').value);
+        const modalidad = field.querySelector('select').value;
+        if (!Number.isInteger(valor) || valor <= 0) {
+          showToast(`Valor inválido para ${parqueadero} · ${tipoLabel(tipo)}.`, 'error');
+          return;
+        }
+        const changed = modalidad !== field.dataset.originalModalidad || String(valor) !== field.dataset.originalValor;
+        if (changed) updates.push({ parqueadero, tipo_vehiculo: tipo, modalidad, valor });
+      }
+      if (!updates.length) {
+        showToast('No hay cambios en las tarifas.');
+        return;
+      }
+      const save = $('#saveRates');
+      if (save) save.disabled = true;
+      try {
+        for (const input of updates) {
+          await call('actualizar_parametro', { actor_id: state.actor.id, input });
+        }
+        showToast('Tarifas actualizadas.', 'ok');
+        await loadRates();
+      } catch (error) {
+        showToast(errorMessage(error), 'error');
+      } finally {
+        if (save) save.disabled = false;
+      }
+    });
+  }
+
+  /* ========================================================================
+     Entrada
+     ======================================================================== */
+
+  function initTypeOptions() {
+    const grid = $('#entryTypeGrid');
+    if (!grid) return;
+    const buttons = $$('.type-option', grid);
+
+    function select(button) {
+      state.entryTipo = button.dataset.tipo || 'VEHICULO';
+      buttons.forEach((item) => {
+        const active = item === button;
+        item.classList.toggle('is-selected', active);
+        item.setAttribute('aria-checked', active ? 'true' : 'false');
+        item.tabIndex = active ? 0 : -1;
+      });
+      updateEntryRates();
+    }
+
+    buttons.forEach((button) => {
+      button.addEventListener('click', () => select(button));
+      button.addEventListener('keydown', (event) => {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.preventDefault();
+          select(button);
+        } else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) {
+          event.preventDefault();
+          const index = buttons.indexOf(button);
+          const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : buttons.length - 1;
+          const next = buttons[(index + delta) % buttons.length];
+          select(next);
+          next.focus();
+        }
+      });
+    });
+
+    const parqueadero = $('#entryParqueadero');
+    if (parqueadero) parqueadero.addEventListener('change', updateEntryRates);
   }
 
   function initEntryPlateCheck() {
-    const plateInput = document.getElementById('entryPlate');
-    const confirmInput = document.getElementById('entryPlateConfirm');
-    const hint = document.getElementById('entryPlateConfirmHint');
-    const submitButton = document.getElementById('entrySubmit');
-
+    const plateInput = $('#entryPlate');
+    const confirmInput = $('#entryPlateConfirm');
+    const hint = $('#entryPlateConfirmHint');
+    const submitButton = $('#entrySubmit');
     if (!plateInput || !confirmInput || !hint || !submitButton) return;
 
     function syncInput(input) {
-      const clean = normalizeEntryPlate(input.value);
+      const clean = normalizePlate(input.value);
       if (input.value !== clean) input.value = clean;
       return clean;
     }
@@ -318,30 +767,27 @@
     function syncPlateCheck() {
       const plate = syncInput(plateInput);
       const confirm = syncInput(confirmInput);
-
-      let state = 'neutral';
+      let uiState = 'neutral';
       let message = 'Vuelve a escribir la placa.';
 
       if (confirm) {
         if (confirm !== plate) {
-          state = 'error';
+          uiState = 'error';
           message = 'Las placas no coinciden.';
         } else if (plate.length < 5) {
           message = 'La placa debe tener entre 5 y 8 caracteres.';
         } else {
-          state = 'ok';
+          uiState = 'ok';
           message = 'Las placas coinciden.';
         }
       }
 
       hint.textContent = message;
-      hint.classList.toggle('is-ok', state === 'ok');
-      hint.classList.toggle('is-error', state === 'error');
-
-      if (state === 'error') confirmInput.setAttribute('aria-invalid', 'true');
+      hint.classList.toggle('is-ok', uiState === 'ok');
+      hint.classList.toggle('is-error', uiState === 'error');
+      if (uiState === 'error') confirmInput.setAttribute('aria-invalid', 'true');
       else confirmInput.removeAttribute('aria-invalid');
-
-      submitButton.disabled = state !== 'ok';
+      submitButton.disabled = uiState !== 'ok';
     }
 
     [plateInput, confirmInput].forEach((input) => {
@@ -349,14 +795,675 @@
       input.addEventListener('change', syncPlateCheck);
       input.addEventListener('blur', syncPlateCheck);
     });
-
     syncPlateCheck();
   }
 
-  /* Arranque */
-  initLiveClock();
-  initRegistroPreview();
-  initEntryPlateCheck();
-  const initial = viewFromHash();
-  showView(initial || 'registro', { writeHash: !initial });
+  function initEntryForm() {
+    const form = $('#entryForm');
+    if (!form) return;
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!state.actor) {
+        showToast('Selecciona un operador en Registro.', 'error');
+        window.location.hash = '#/registro';
+        return;
+      }
+      const placa = normalizePlate($('#entryPlate').value);
+      const confirm = normalizePlate($('#entryPlateConfirm').value);
+      if (placa.length < 5 || placa !== confirm) {
+        showToast('Las placas no coinciden o son inválidas.', 'error');
+        return;
+      }
+      const parqueadero = $('#entryParqueadero').value;
+      const submit = $('#entrySubmit');
+      submit.disabled = true;
+
+      try {
+        const response = await call('registrar_ingreso', {
+          actor_id: state.actor.id,
+          input: { placa, tipo_vehiculo: state.entryTipo, parqueadero }
+        });
+        if (response.alerta_ingreso_abierto) {
+          showToast(response.alerta_ingreso_abierto, 'warning');
+        } else {
+          showToast('Ingreso registrado.', 'ok');
+        }
+        const ingreso = response.ingreso;
+        openTicket(response.tiquete, {
+          title: 'Tiquete de ingreso',
+          meta: `${displayPlate(ingreso.placa)} · Parqueadero ${ingreso.parqueadero} · ${ingreso.codigo}`,
+          allowMark: true
+        });
+        $('#entryPlate').value = '';
+        $('#entryPlateConfirm').value = '';
+        $('#entryPlate').dispatchEvent(new Event('input'));
+        $('#entryPlateConfirm').dispatchEvent(new Event('input'));
+        await refreshCounts();
+      } catch (error) {
+        showToast(errorMessage(error), 'error');
+      } finally {
+        const plate = normalizePlate($('#entryPlate').value);
+        const confirm = normalizePlate($('#entryPlateConfirm').value);
+        submit.disabled = !(plate.length >= 5 && plate === confirm);
+      }
+    });
+  }
+
+  /* ========================================================================
+     En patio
+     ======================================================================== */
+
+  function updatePatioCount(count) {
+    const badge = $('#patioCount');
+    const sidebar = $('#sidebarPatioCount');
+    if (badge) badge.textContent = String(count);
+    if (sidebar) {
+      sidebar.textContent = String(count);
+      sidebar.setAttribute('aria-label', `${count} vehículos en patio`);
+    }
+  }
+
+  function updateHistorySidebarCount(count) {
+    const node = $('#sidebarHistoryCount');
+    if (!node) return;
+    node.textContent = String(count);
+    node.setAttribute('aria-label', `${count} salidas cobradas hoy`);
+  }
+
+  function renderPatio(vehiculos) {
+    const list = $('#patioList');
+    if (!list) return;
+    if (!vehiculos.length) {
+      list.innerHTML = '<p class="field__hint">No hay vehículos en patio.</p>';
+      return;
+    }
+    list.innerHTML = vehiculos.map((vehiculo) => {
+      const elapsed = Math.max(0, Math.floor((Date.now() - (parseBd(vehiculo.ingreso_en)?.getTime() || Date.now())) / 1000));
+      return `
+        <a class="stay-ticket" href="#/salida" data-patio-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-placa="${escapeHtml(vehiculo.placa)}" aria-label="Cobrar salida de ${escapeHtml(displayPlate(vehiculo.placa))}, ${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))}">
+          <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(vehiculo.tipo_vehiculo)}"></use></svg></span>
+          <span class="stay-ticket__main">
+            <span class="stay-ticket__top">
+              <strong class="plate">${escapeHtml(displayPlate(vehiculo.placa))}</strong>
+              <span class="stay-ticket__type">${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))} · Parqueadero ${escapeHtml(vehiculo.parqueadero)}</span>
+            </span>
+            <span class="stay-ticket__meta">
+              <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró ${escapeHtml(fmtTime(vehiculo.ingreso_en))}</span>
+              <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed" data-since="${escapeHtml(vehiculo.ingreso_en)}">${escapeHtml(fmtDuration(elapsed))}</strong></span>
+            </span>
+          </span>
+          <span class="stay-ticket__action">
+            <span class="stay-ticket__rate">${escapeHtml(vehiculo.codigo_ingreso)}</span>
+            <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
+          </span>
+        </a>`;
+    }).join('');
+  }
+
+  async function loadPatio() {
+    const list = $('#patioList');
+    if (!state.actor) {
+      if (list) list.innerHTML = '<p class="field__hint">Selecciona un operador en Registro.</p>';
+      return;
+    }
+    try {
+      const report = await call('generar_reporte_vehiculos', {
+        actor_id: state.actor.id,
+        filtros: {}
+      });
+      state.vehicles = report;
+      const abiertos = report.vehiculos.filter((item) => item.estado === 'EN_PATIO');
+      renderPatio(abiertos);
+      updatePatioCount(report.en_patio);
+    } catch (error) {
+      if (list) list.innerHTML = `<p class="field__hint">${escapeHtml(errorMessage(error))}</p>`;
+    }
+  }
+
+  function initPatio() {
+    const list = $('#patioList');
+    if (list) {
+      list.addEventListener('click', (event) => {
+        const ticket = event.target.closest('[data-patio-ingreso]');
+        if (!ticket) return;
+        state.pendingExit = {
+          ingreso_id: ticket.dataset.patioIngreso,
+          placa: ticket.dataset.placa
+        };
+      });
+    }
+    window.setInterval(() => {
+      if (currentView !== 'patio') return;
+      $$('[data-since]').forEach((node) => {
+        const date = parseBd(node.dataset.since);
+        if (!date) return;
+        const elapsed = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+        node.textContent = fmtDuration(elapsed);
+      });
+    }, 30000);
+  }
+
+  /* ========================================================================
+     Salida y cobro
+     ======================================================================== */
+
+  function setExitMessage(message, kind = 'info') {
+    const node = $('#exitMessage');
+    if (!node) return;
+    node.textContent = message || '';
+    node.classList.toggle('is-error', kind === 'error');
+    node.classList.toggle('is-ok', kind === 'ok');
+  }
+
+  function setPayBusy(busy) {
+    const yes = $('#payYes');
+    const no = $('#payNo');
+    if (yes) yes.disabled = busy;
+    if (no) no.disabled = busy;
+  }
+
+  function renderExitOptions(opciones, mensaje) {
+    const container = $('#exitOptions');
+    if (!container) return;
+    if (!opciones || !opciones.length) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    container.innerHTML = `
+      <p class="field__hint">${escapeHtml(mensaje || 'La placa tiene varios ingresos abiertos. Elige uno:')}</p>
+      ${opciones.map((opcion) => `
+        <button type="button" class="btn btn--outline btn--block option-item" data-option-id="${escapeHtml(opcion.id)}" data-option-placa="${escapeHtml(opcion.placa)}">
+          <span><strong>${escapeHtml(displayPlate(opcion.placa))}</strong> · Parqueadero ${escapeHtml(opcion.parqueadero)} · ${escapeHtml(tipoLabel(opcion.tipo_vehiculo))}</span>
+          <small>${escapeHtml(opcion.codigo)} · Entró ${escapeHtml(fmtTime(opcion.ingreso_en))}</small>
+        </button>`).join('')}`;
+    container.hidden = false;
+  }
+
+  function renderPreview(calculo) {
+    state.preview = calculo;
+    const result = $('#checkoutResult');
+    if (!result) return;
+    result.hidden = false;
+
+    $('#exitPlateLabel').textContent = displayPlate(calculo.ingreso.placa);
+    $('#exitTypeTag').innerHTML = `<svg class="ico" aria-hidden="true"><use href="${tipoIcon(calculo.ingreso.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(calculo.ingreso.tipo_vehiculo))}`;
+    $('#exitEntryTime').textContent = fmtTime(calculo.ingreso.ingreso_en);
+    $('#exitOutTime').textContent = fmtTime(calculo.salida_en);
+    $('#exitParkingInfo').textContent = `Parqueadero ${calculo.ingreso.parqueadero} · Código de ingreso ${calculo.ingreso.codigo}`;
+    $('#exitElapsed').textContent = calculo.permanencia_texto;
+    $('#exitRate').textContent = `${fmtPesos(calculo.valor_tarifa)}${calculo.modalidad === 'HORA_FRACCION' ? '/h' : ''}`;
+    $('#exitRateSub').textContent = `${tipoLabel(calculo.ingreso.tipo_vehiculo)} · ${modalidadLabel(calculo.modalidad)}`;
+    if (!calculo.cobra) {
+      $('#exitBillable').textContent = 'No cobra (menos de 2 min)';
+    } else if (calculo.modalidad === 'TARIFA_UNICA') {
+      $('#exitBillable').textContent = 'Tarifa única';
+    } else {
+      $('#exitBillable').textContent = `${calculo.horas_cobradas} h`;
+    }
+    $('#exitTotal').textContent = fmtPesos(calculo.total);
+    $('#paymentBlock').hidden = false;
+    setPayBusy(false);
+  }
+
+  function clearPreview() {
+    state.preview = null;
+    const result = $('#checkoutResult');
+    if (result) result.hidden = true;
+    renderExitOptions([], '');
+  }
+
+  function handlePreview(response) {
+    if (response && response.requiere_seleccion) {
+      state.preview = null;
+      const result = $('#checkoutResult');
+      if (result) result.hidden = true;
+      renderExitOptions(response.opciones || [], response.mensaje);
+      setExitMessage(response.mensaje || 'Selecciona el ingreso abierto que deseas cerrar.');
+      return;
+    }
+    if (response && response.calculo) {
+      renderExitOptions([], '');
+      renderPreview(response.calculo);
+      setExitMessage('');
+      return;
+    }
+    clearPreview();
+    setExitMessage((response && response.mensaje) || 'No se pudo calcular la salida.', 'error');
+  }
+
+  async function calculateExit(ingresoId = null) {
+    if (!state.actor) {
+      setExitMessage('Selecciona un operador en Registro.', 'error');
+      return;
+    }
+    const plateInput = $('#exitPlate');
+    const confirmInput = $('#exitPlateConfirm');
+    const placa = normalizePlate(plateInput.value);
+    const confirmar = normalizePlate(confirmInput.value);
+    plateInput.value = placa;
+    confirmInput.value = confirmar;
+
+    if (placa.length < 5 || placa !== confirmar) {
+      setExitMessage('Escribe la placa dos veces; deben coincidir y tener entre 5 y 8 caracteres.', 'error');
+      return;
+    }
+
+    setExitMessage('Calculando salida…');
+    const button = $('#calcExit');
+    if (button) button.disabled = true;
+    try {
+      const response = await call('calcular_salida', {
+        actor_id: state.actor.id,
+        input: { placa, confirmar_placa: confirmar, ingreso_id: ingresoId }
+      });
+      handlePreview(response);
+    } catch (error) {
+      clearPreview();
+      setExitMessage(errorMessage(error), 'error');
+      showToast(errorMessage(error), 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function confirmarPago(recibido) {
+    if (!state.actor || !state.preview) return;
+    const ingresoId = state.preview.ingreso.id;
+    setPayBusy(true);
+    setExitMessage('Confirmando pago…');
+    try {
+      const response = await call('confirmar_pago_y_salida', {
+        actor_id: state.actor.id,
+        input: { ingreso_id: ingresoId, pago_recibido: recibido }
+      });
+
+      if (!response.registrada) {
+        setExitMessage(response.mensaje || 'No se realizó el cobro.');
+        showToast(response.mensaje || 'No se realizó el cobro.', 'warning');
+        return;
+      }
+
+      setExitMessage(response.mensaje || 'Salida registrada.', 'ok');
+      showToast('Salida registrada.', 'ok');
+      clearPreview();
+      $('#exitPlate').value = '';
+      $('#exitPlateConfirm').value = '';
+
+      if (response.tiquete) {
+        openTicket(response.tiquete, {
+          title: 'Tiquete de salida',
+          meta: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`,
+          allowMark: true
+        });
+      }
+      await refreshCounts();
+    } catch (error) {
+      setExitMessage(errorMessage(error), 'error');
+      showToast(errorMessage(error), 'error');
+    } finally {
+      setPayBusy(false);
+    }
+  }
+
+  function initExit() {
+    const calcButton = $('#calcExit');
+    const searchBlock = $('#exitSearchBlock');
+    if (searchBlock) {
+      searchBlock.addEventListener('click', (event) => {
+        const option = event.target.closest('[data-option-id]');
+        if (!option) return;
+        $('#exitPlate').value = option.dataset.optionPlaca;
+        $('#exitPlateConfirm').value = option.dataset.optionPlaca;
+        calculateExit(option.dataset.optionId);
+      });
+    }
+    if (calcButton) calcButton.addEventListener('click', () => calculateExit(null));
+    $$('#exitPlate, #exitPlateConfirm').forEach((input) => {
+      input.addEventListener('input', () => {
+        const clean = normalizePlate(input.value);
+        if (input.value !== clean) input.value = clean;
+      });
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          calculateExit(null);
+        }
+      });
+    });
+    const payYes = $('#payYes');
+    const payNo = $('#payNo');
+    if (payYes) payYes.addEventListener('click', () => confirmarPago(true));
+    if (payNo) payNo.addEventListener('click', () => confirmarPago(false));
+  }
+
+  /* ========================================================================
+     Historial y exportación
+     ======================================================================== */
+
+  function buildReceiptText(salida) {
+    const line = '========================================';
+    const horas = salida.modalidad === 'TARIFA_UNICA' ? 'Tarifa única' : String(salida.horas_cobradas);
+    const valor = salida.modalidad === 'TARIFA_UNICA'
+      ? `Valor tarifa única: ${fmtPesos(salida.valor_tarifa)}`
+      : `Valor por hora: ${fmtPesos(salida.valor_tarifa)}`;
+    return [
+      line,
+      '         PARQUEADERO GARITA',
+      '         TIQUETE DE SALIDA',
+      line,
+      `Código de salida / tiquete: ${salida.codigo_salida}`,
+      `Placa: ${salida.placa}`,
+      `Tipo de vehículo: ${salida.tipo_vehiculo}`,
+      `Parqueadero: ${salida.parqueadero}`,
+      `Fecha y hora de ingreso: ${fmtTicketDate(salida.ingreso_en)}`,
+      `Fecha y hora de salida: ${fmtTicketDate(`${salida.fecha_salida} ${salida.hora_salida}`)}`,
+      `Tiempo de permanencia: ${salida.permanencia_texto}`,
+      `Horas cobradas: ${horas}`,
+      valor,
+      `Total a pagar: ${fmtPesos(salida.total)}`,
+      `Registrado por: ${salida.usuario_correo} - Cédula ${salida.usuario_cedula}`,
+      line,
+      'Pago confirmado. No se permite reimprimir.'
+    ].join('\n');
+  }
+
+  function filteredSalidas() {
+    const report = state.report;
+    if (!report) return [];
+    const query = state.historyQuery.trim().toUpperCase();
+    return report.salidas.filter((salida) => {
+      if (state.historyTipo && salida.tipo_vehiculo !== state.historyTipo) return false;
+      if (query && !String(salida.placa).toUpperCase().includes(query)) return false;
+      return true;
+    });
+  }
+
+  function renderHistoryTable() {
+    const bodyNode = $('#historyBody');
+    const cardsNode = $('#historyCards');
+    const foot = $('#historyFoot');
+    if (!bodyNode || !cardsNode) return;
+    const rows = filteredSalidas();
+
+    if (!rows.length) {
+      bodyNode.innerHTML = '<tr class="history-row"><td colspan="8">No hay salidas que coincidan con el filtro.</td></tr>';
+      cardsNode.innerHTML = '';
+      if (foot) foot.innerHTML = '<span>0 movimientos</span><span>Abre un movimiento para ver su comprobante.</span>';
+      return;
+    }
+
+    bodyNode.innerHTML = rows.map((salida, index) => `
+      <tr class="history-row">
+        <td><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong></td>
+        <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span></td>
+        <td><span class="time-cell">${escapeHtml(salida.parqueadero)}</span></td>
+        <td><span class="time-cell">${escapeHtml(fmtTime(salida.ingreso_en))}</span></td>
+        <td><span class="time-cell">${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</span></td>
+        <td>${escapeHtml(salida.permanencia_texto)}</td>
+        <td class="num"><span class="value-cell">${escapeHtml(fmtPesos(salida.total))}</span></td>
+        <td>
+          <button type="button" class="rowaction__btn" data-history-index="${index}" aria-label="Ver comprobante de ${escapeHtml(displayPlate(salida.placa))}" title="Ver comprobante">
+            <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
+          </button>
+        </td>
+      </tr>`).join('');
+
+    cardsNode.innerHTML = rows.map((salida, index) => `
+      <button type="button" class="history-card" data-history-index="${index}">
+        <span class="history-card__main">
+          <span class="history-card__plate-row">
+            <strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong>
+            <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span>
+          </span>
+          <span class="history-card__meta">
+            <span>Entrada <strong>${escapeHtml(fmtTime(salida.ingreso_en))}</strong></span>
+            <span>Salida <strong>${escapeHtml(fmtTime(`${salida.fecha_salida} ${salida.hora_salida}`))}</strong></span>
+            <span><strong>${escapeHtml(salida.permanencia_texto)}</strong></span>
+          </span>
+        </span>
+        <span class="history-card__value">
+          <strong>${escapeHtml(fmtPesos(salida.total))}</strong>
+          <span class="pay-badge pay-badge--efectivo">Parqueadero ${escapeHtml(salida.parqueadero)}</span>
+        </span>
+      </button>`).join('');
+
+    if (foot) foot.innerHTML = `<span>${rows.length} movimiento${rows.length === 1 ? '' : 's'}</span><span>Abre un movimiento para ver su comprobante.</span>`;
+    state.lastFiltered = rows;
+  }
+
+  function renderHistory() {
+    const report = state.report;
+    if (!report) return;
+    $('#historyTotal').textContent = fmtMiles(report.total_recaudado);
+    const count = report.cantidad_salidas;
+    const promedio = count > 0 ? Math.round(report.total_recaudado / count) : 0;
+    $('#historySub').innerHTML = `${count} salida${count === 1 ? '' : 's'} cobrada${count === 1 ? '' : 's'} <span class="dot-sep" aria-hidden="true">·</span> Ticket promedio <strong>${escapeHtml(fmtPesos(promedio))}</strong>`;
+    $('#historyLedgerTotal').textContent = fmtPesos(report.total_recaudado);
+    $('#historyNote').textContent = `Incluye las salidas registradas hoy (${todayISO()}) según la hora local del equipo.`;
+
+    const enPatio = state.vehicles ? state.vehicles.en_patio : 0;
+    $('#historyInPatio').textContent = String(enPatio);
+    $('#historyFinished').textContent = String(count);
+
+    const groups = new Map();
+    report.salidas.forEach((salida) => {
+      const key = `${salida.parqueadero} · ${tipoLabel(salida.tipo_vehiculo)}`;
+      const current = groups.get(key) || { count: 0, total: 0 };
+      current.count += 1;
+      current.total += salida.total;
+      groups.set(key, current);
+    });
+
+    const ledger = $('#historyLedger');
+    if (!groups.size) {
+      ledger.innerHTML = '<div class="ledger__row"><span class="ledger__label">Sin movimientos hoy</span><strong>$ 0</strong></div>';
+    } else {
+      const marks = ['ledger__mark--cash', 'ledger__mark--transfer', 'ledger__mark--validation', 'ledger__mark--cash'];
+      ledger.innerHTML = Array.from(groups.entries()).map(([label, data], index) => `
+        <div class="ledger__row">
+          <span class="ledger__label"><span class="ledger__mark ${marks[index % marks.length]}" aria-hidden="true"></span>${escapeHtml(label)} <em>${data.count}</em></span>
+          <strong>${escapeHtml(fmtPesos(data.total))}</strong>
+        </div>`).join('');
+    }
+
+    renderHistoryTable();
+    updateHistorySidebarCount(count);
+    updatePatioCount(state.vehicles ? state.vehicles.en_patio : 0);
+  }
+
+  async function loadHistory() {
+    if (!state.actor) {
+      $('#historyBody').innerHTML = '<tr class="history-row"><td colspan="8">Selecciona un operador en Registro.</td></tr>';
+      return;
+    }
+    try {
+      const [report, vehicles] = await Promise.all([
+        call('generar_reporte_recaudo', {
+          actor_id: state.actor.id,
+          filtros: { desde: todayISO(), hasta: todayISO() }
+        }),
+        call('generar_reporte_vehiculos', {
+          actor_id: state.actor.id,
+          filtros: {}
+        })
+      ]);
+      state.report = report;
+      state.vehicles = vehicles;
+      renderHistory();
+    } catch (error) {
+      $('#historyBody').innerHTML = `<tr class="history-row"><td colspan="8">${escapeHtml(errorMessage(error))}</td></tr>`;
+      showToast(errorMessage(error), 'error');
+    }
+  }
+
+  async function saveFile(nombre, contenido, mime) {
+    if (hasBackend) {
+      const ruta = await call('elegir_ruta_guardado', { nombre });
+      if (!ruta) return false;
+      await call('guardar_archivo', { ruta, contenido });
+      return true;
+    }
+    const blob = new Blob([contenido], { type: mime || 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = nombre;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return true;
+  }
+
+  function initHistory() {
+    const search = $('#historySearch');
+    if (search) {
+      search.addEventListener('input', () => {
+        state.historyQuery = search.value;
+        renderHistoryTable();
+      });
+    }
+
+    const filters = $('#historyFilters');
+    if (filters) {
+      filters.addEventListener('click', (event) => {
+        const chip = event.target.closest('[data-tipo-filter]');
+        if (!chip) return;
+        state.historyTipo = chip.dataset.tipoFilter || '';
+        $$('.filter-chip', filters).forEach((item) => {
+          const active = item === chip;
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        renderHistoryTable();
+      });
+    }
+
+    function openHistoryReceipt(index) {
+      const salida = (state.lastFiltered || [])[Number(index)];
+      if (!salida) return;
+      openReadOnlyReceipt(
+        'Comprobante de salida',
+        `${displayPlate(salida.placa)} · ${salida.codigo_salida}`,
+        buildReceiptText(salida)
+      );
+    }
+
+    const bodyNode = $('#historyBody');
+    const cardsNode = $('#historyCards');
+    [bodyNode, cardsNode].forEach((node) => {
+      if (!node) return;
+      node.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-history-index]');
+        if (button) openHistoryReceipt(button.dataset.historyIndex);
+      });
+    });
+
+    const exportButton = $('#exportCsv');
+    if (exportButton) {
+      exportButton.addEventListener('click', async () => {
+        if (!state.actor) {
+          showToast('Selecciona un operador en Registro.', 'error');
+          return;
+        }
+        exportButton.disabled = true;
+        try {
+          const archivo = await call('exportar_reporte_recaudo', {
+            actor_id: state.actor.id,
+            filtros: { desde: todayISO(), hasta: todayISO() }
+          });
+          const saved = await saveFile(archivo.nombre_archivo, archivo.contenido, archivo.mime);
+          if (saved) showToast(`CSV exportado (${archivo.total_registros} registros).`, 'ok');
+        } catch (error) {
+          showToast(errorMessage(error), 'error');
+        } finally {
+          exportButton.disabled = false;
+        }
+      });
+    }
+  }
+
+  /* ========================================================================
+     Refresco global y arranque
+     ======================================================================== */
+
+  async function refreshCounts() {
+    if (!state.actor || !hasBackend) return;
+    try {
+      const [vehicles, report] = await Promise.all([
+        call('generar_reporte_vehiculos', { actor_id: state.actor.id, filtros: {} }),
+        call('generar_reporte_recaudo', {
+          actor_id: state.actor.id,
+          filtros: { desde: todayISO(), hasta: todayISO() }
+        })
+      ]);
+      state.vehicles = vehicles;
+      updatePatioCount(vehicles.en_patio);
+      updateHistorySidebarCount(report.cantidad_salidas);
+      if (currentView === 'historial' && state.report) {
+        state.report = report;
+        renderHistory();
+      }
+    } catch (error) {
+      /* los contadores no deben bloquear la operación */
+    }
+  }
+
+  function loadViewData(view) {
+    if (!hasBackend) return;
+    if (view === 'registro') {
+      updateActorInfo();
+      applyActorToUI();
+    } else if (view === 'entrada') {
+      applyActorToUI();
+      updateEntryRates();
+    } else if (view === 'patio') {
+      loadPatio();
+    } else if (view === 'salida') {
+      applyActorToUI();
+      renderRatesSummary();
+      if (state.pendingExit) {
+        const pending = state.pendingExit;
+        state.pendingExit = null;
+        $('#exitPlate').value = pending.placa;
+        $('#exitPlateConfirm').value = pending.placa;
+        calculateExit(pending.ingreso_id);
+      } else {
+        setExitMessage('');
+      }
+    } else if (view === 'historial') {
+      loadHistory();
+    } else if (view === 'tarifas') {
+      loadRates();
+    }
+  }
+
+  async function bootstrap() {
+    initNavigation();
+    initLiveClock();
+    initTicketDialog();
+    initActorForm();
+    initTypeOptions();
+    initEntryPlateCheck();
+    initEntryForm();
+    initPatio();
+    initExit();
+    initHistory();
+    initRatesForm();
+
+    const initial = viewFromHash();
+    showView(initial || 'registro', { focus: false, writeHash: !initial });
+
+    await loadActores();
+    state.booting = false;
+    await refreshCounts();
+    loadViewData(currentView);
+
+    if (!hasBackend) {
+      showToast('Modo navegador: abre la app de escritorio para usar SQLite.', 'warning');
+    }
+  }
+
+  bootstrap();
 })();

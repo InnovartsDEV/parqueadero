@@ -373,6 +373,8 @@ pub struct SalidaRecaudoDto {
     pub codigo_salida: String,
     pub fecha_salida: String,
     pub hora_salida: String,
+    pub ingreso_en: String,
+    pub permanencia_texto: String,
     pub placa: String,
     pub tipo_vehiculo: TipoVehiculo,
     pub parqueadero: Parqueadero,

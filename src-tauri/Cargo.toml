@@ -1,0 +1,18 @@
+[package]
+name = "garita"
+version = "0.1.0"
+description = "Garita · Control de parqueadero"
+authors = ["Garita"]
+edition = "2021"
+
+[lib]
+name = "garita_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+garita_backend = { path = "../backend", features = ["tauri"] }

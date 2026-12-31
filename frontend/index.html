@@ -73,7 +73,7 @@
           <span class="side-link__num" aria-hidden="true">02</span>
           <svg class="ico" aria-hidden="true"><use href="#i-ticket"></use></svg>
           <span class="side-link__label">En patio</span>
-          <span class="side-link__count" aria-label="4 vehículos en patio">4</span>
+          <span class="side-link__count" id="sidebarPatioCount" aria-label="Vehículos en patio">0</span>
         </a>
         <a class="side-link" href="#/salida" data-view-link="salida">
           <span class="side-link__num" aria-hidden="true">03</span>
@@ -84,7 +84,7 @@
           <span class="side-link__num" aria-hidden="true">04</span>
           <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
           <span class="side-link__label">Historial del día</span>
-          <span class="side-link__count" aria-label="6 salidas cobradas hoy">6</span>
+          <span class="side-link__count" id="sidebarHistoryCount" aria-label="Salidas cobradas hoy">0</span>
         </a>
         <a class="side-link" href="#/tarifas" data-view-link="tarifas">
           <span class="side-link__num" aria-hidden="true">05</span>
@@ -94,7 +94,7 @@
       </nav>
 
       <div class="side-status" aria-label="Estado del turno">
-        <p class="side-status__kicker"><span class="pulse-dot" aria-hidden="true"></span>Turno abierto</p>
+        <p class="side-status__kicker"><span class="pulse-dot" aria-hidden="true"></span><span id="sidebarActor">Sin operador</span></p>
         <strong class="side-status__time" data-current-time>15:18</strong>
         <span class="side-status__date" data-current-date>Miércoles 30 de diciembre</span>
       </div>
@@ -132,7 +132,7 @@
               <span data-current-date>Miércoles 30 de diciembre</span>
             </p>
             <h1 id="registroTitle">Registro de operador</h1>
-            <p class="pagehead__lede">Identifica a la persona que opera la garita. Este registro queda asociado a los movimientos del turno.</p>
+            <p class="pagehead__lede">Elige el usuario activo que opera la garita. Su identidad queda asociada a cada movimiento del turno.</p>
           </div>
         </header>
 
@@ -153,57 +153,23 @@
                 </legend>
 
                 <div class="field">
-                  <label for="regName">Nombre completo</label>
-                  <input class="input" id="regName" name="regName" type="text" autocomplete="name" value="Laura Gómez" placeholder="Ej. Laura Gómez">
-                  <p class="field__hint">Nombre y apellido, tal como aparecen en el documento.</p>
+                  <label for="actorSelect">Usuario activo</label>
+                  <div class="select-wrap">
+                    <select id="actorSelect" name="actorSelect"></select>
+                    <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
+                  </div>
+                  <p class="field__hint" id="actorHint">Los usuarios se administran desde el backend local (sin contraseña).</p>
                 </div>
 
-                <div class="registro-doc-fields">
-                  <div class="field">
-                    <label for="regDocType">Tipo de documento</label>
-                    <div class="select-wrap">
-                      <select id="regDocType" name="regDocType">
-                        <optgroup label="Documentos colombianos">
-                          <option value="RC">RC · Registro civil</option>
-                          <option value="TI">TI · Tarjeta de identidad</option>
-                          <option value="CC" selected>CC · Cédula de ciudadanía</option>
-                          <option value="NUIP">NUIP · Número Único de Identificación Personal</option>
-                        </optgroup>
-                        <optgroup label="Documentos para extranjeros">
-                          <option value="TE">TE · Tarjeta de extranjería</option>
-                          <option value="CE">CE · Cédula de extranjería</option>
-                          <option value="PA">PA · Pasaporte</option>
-                          <option value="DIE">DIE · Documento de identificación extranjero</option>
-                          <option value="PEP">PEP · Permiso Especial de Permanencia</option>
-                          <option value="PPT">PPT · Permiso por Protección Temporal</option>
-                          <option value="PTP">PTP · Permiso Temporal de Permanencia</option>
-                          <option value="SC">SC · Salvoconducto de permanencia (SC-2)</option>
-                          <option value="CD">CD · Carné diplomático</option>
-                          <option value="PONU">PONU · Pasaporte de la ONU</option>
-                        </optgroup>
-                        <optgroup label="Documentos tributarios">
-                          <option value="NIT">NIT · Número de Identificación Tributaria</option>
-                          <option value="NIT-EX">NIT-EX · NIT de otro país</option>
-                        </optgroup>
-                        <optgroup label="Otros documentos">
-                          <option value="CNV">CNV · Certificado de nacido vivo</option>
-                          <option value="OTRO">OTRO · Otro documento</option>
-                        </optgroup>
-                      </select>
-                      <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
-                    </div>
-                  </div>
-                  <div class="field">
-                    <label for="regDocNum">Número de documento</label>
-                    <input class="input" id="regDocNum" name="regDocNum" type="text" inputmode="numeric" autocomplete="off" maxlength="20" value="1020334556" placeholder="Ej. 1020334556">
-                    <p class="field__hint" id="regDocHint">Solo números, sin puntos ni espacios.</p>
-                  </div>
+                <div class="field">
+                  <span class="label">Detalle del usuario</span>
+                  <p class="field__hint" id="actorInfoText">Sin usuarios disponibles.</p>
                 </div>
               </fieldset>
 
               <button type="submit" class="btn btn--primary btn--block">
                 <svg class="ico" aria-hidden="true"><use href="#i-user"></use></svg>
-                <span>Guardar registro</span>
+                <span>Usar este operador</span>
                 <svg class="ico ico--end" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
               </button>
             </form>
@@ -212,10 +178,10 @@
           <aside class="operator-card" aria-label="Vista previa del operador del turno">
             <p class="operator-card__kicker"><span class="operator-card__tag" aria-hidden="true">00</span> Operador del turno</p>
             <span class="operator-card__avatar" aria-hidden="true"><svg class="ico"><use href="#i-user"></use></svg></span>
-            <p class="operator-card__name" id="operatorCardName">Laura Gómez</p>
-            <p class="operator-card__doc" id="operatorCardDoc">CC · 1.020.334.556</p>
+            <p class="operator-card__name" id="operatorCardName">Sin operador</p>
+            <p class="operator-card__doc" id="operatorCardDoc">—</p>
             <div class="operator-card__rule" aria-hidden="true"></div>
-            <p class="operator-card__note">Este nombre queda asociado a las entradas y salidas que se registren durante el turno.</p>
+            <p class="operator-card__note">Este usuario queda asociado a las entradas y salidas que se registren durante el turno.</p>
             <p class="operator-card__foot"><span class="pulse-dot pulse-dot--yellow" aria-hidden="true"></span>Turno abierto</p>
           </aside>
         </div>
@@ -254,49 +220,8 @@
               </legend>
 
               <div class="field">
-                <label for="opName">Nombre completo</label>
-                <input class="input" id="opName" name="opName" type="text" autocomplete="name" value="Laura Gómez" placeholder="Ej. Laura Gómez">
-              </div>
-
-              <div class="field-row">
-                <div class="field">
-                  <label for="opDocType">Tipo de documento</label>
-                  <div class="select-wrap">
-                    <select id="opDocType" name="opDocType">
-                      <optgroup label="Documentos colombianos">
-                        <option value="RC">RC · Registro civil</option>
-                        <option value="TI">TI · Tarjeta de identidad</option>
-                        <option value="CC" selected>CC · Cédula de ciudadanía</option>
-                        <option value="NUIP">NUIP · Número Único de Identificación Personal</option>
-                      </optgroup>
-                      <optgroup label="Documentos para extranjeros">
-                        <option value="TE">TE · Tarjeta de extranjería</option>
-                        <option value="CE">CE · Cédula de extranjería</option>
-                        <option value="PA">PA · Pasaporte</option>
-                        <option value="DIE">DIE · Documento de identificación extranjero</option>
-                        <option value="PEP">PEP · Permiso Especial de Permanencia</option>
-                        <option value="PPT">PPT · Permiso por Protección Temporal</option>
-                        <option value="PTP">PTP · Permiso Temporal de Permanencia</option>
-                        <option value="SC">SC · Salvoconducto de permanencia (SC-2)</option>
-                        <option value="CD">CD · Carné diplomático</option>
-                        <option value="PONU">PONU · Pasaporte de la ONU</option>
-                      </optgroup>
-                      <optgroup label="Documentos tributarios">
-                        <option value="NIT">NIT · Número de Identificación Tributaria</option>
-                        <option value="NIT-EX">NIT-EX · NIT de otro país</option>
-                      </optgroup>
-                      <optgroup label="Otros documentos">
-                        <option value="CNV">CNV · Certificado de nacido vivo</option>
-                        <option value="OTRO">OTRO · Otro documento</option>
-                      </optgroup>
-                    </select>
-                    <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="opDocNum">Número de documento</label>
-                  <input class="input" id="opDocNum" name="opDocNum" type="text" inputmode="numeric" autocomplete="off" maxlength="20" value="1020334556" placeholder="Ej. 1020334556">
-                </div>
+                <span class="label">Operador seleccionado</span>
+                <p class="field__hint" id="entryActor">Sin operador seleccionado. <a href="#/registro">Elegir operador</a></p>
               </div>
             </fieldset>
 
@@ -309,20 +234,31 @@
               <div class="field">
                 <span class="label" id="entryTypeLabel">Tipo de vehículo</span>
                 <div class="type-grid" id="entryTypeGrid" role="radiogroup" aria-labelledby="entryTypeLabel">
-                  <button type="button" class="type-option is-selected" role="radio" aria-checked="true" tabindex="0">
+                  <button type="button" class="type-option is-selected" role="radio" aria-checked="true" tabindex="0" data-tipo="VEHICULO">
                     <svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>
                     <span class="type-option__text">
-                      <span class="type-option__name">Carro</span>
-                      <span class="type-option__rate">$5.000/h</span>
+                      <span class="type-option__name">Vehículo</span>
+                      <span class="type-option__rate" data-rate-tipo="VEHICULO">Tarifa vigente</span>
                     </span>
                   </button>
-                  <button type="button" class="type-option" role="radio" aria-checked="false" tabindex="-1">
+                  <button type="button" class="type-option" role="radio" aria-checked="false" tabindex="-1" data-tipo="MOTO">
                     <svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>
                     <span class="type-option__text">
                       <span class="type-option__name">Moto</span>
-                      <span class="type-option__rate">$2.500/h</span>
+                      <span class="type-option__rate" data-rate-tipo="MOTO">Tarifa vigente</span>
                     </span>
                   </button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="entryParqueadero">Parqueadero</label>
+                <div class="select-wrap">
+                  <select id="entryParqueadero" name="entryParqueadero">
+                    <option value="A">Parqueadero A</option>
+                    <option value="B">Parqueadero B</option>
+                  </select>
+                  <svg class="ico" aria-hidden="true"><use href="#i-caret-down"></use></svg>
                 </div>
               </div>
 
@@ -374,84 +310,14 @@
           <header class="patio__head">
             <div>
               <p class="step-label"><span class="step-label__num">02</span> En patio</p>
-              <h2 id="patioListTitle">Vehículos adentro <span class="count-badge">4</span></h2>
+              <h2 id="patioListTitle">Vehículos adentro <span class="count-badge" id="patioCount">0</span></h2>
             </div>
             <span class="live-note"><span class="pulse-dot" aria-hidden="true"></span>En vivo</span>
           </header>
           <p class="patio__hint">Elige un vehículo para calcular y cobrar su salida.</p>
 
-          <div class="patio__list">
-            <a class="stay-ticket" href="#/salida" aria-label="Cobrar salida de NRT 90F, moto">
-              <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg></span>
-              <span class="stay-ticket__main">
-                <span class="stay-ticket__top">
-                  <strong class="plate">NRT 90F</strong>
-                  <span class="stay-ticket__type">Moto</span>
-                </span>
-                <span class="stay-ticket__meta">
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró 09:12</span>
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed">6 h 06 min</strong></span>
-                </span>
-              </span>
-              <span class="stay-ticket__action">
-                <span class="stay-ticket__rate">$2.500/h</span>
-                <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
-              </span>
-            </a>
-
-            <a class="stay-ticket" href="#/salida" aria-label="Cobrar salida de PXT 318, carro">
-              <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg></span>
-              <span class="stay-ticket__main">
-                <span class="stay-ticket__top">
-                  <strong class="plate">PXT 318</strong>
-                  <span class="stay-ticket__type">Carro</span>
-                </span>
-                <span class="stay-ticket__meta">
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró 11:36</span>
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed">3 h 42 min</strong></span>
-                </span>
-              </span>
-              <span class="stay-ticket__action">
-                <span class="stay-ticket__rate">$5.000/h</span>
-                <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
-              </span>
-            </a>
-
-            <a class="stay-ticket" href="#/salida" aria-label="Cobrar salida de KLM 482, carro">
-              <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg></span>
-              <span class="stay-ticket__main">
-                <span class="stay-ticket__top">
-                  <strong class="plate">KLM 482</strong>
-                  <span class="stay-ticket__type">Carro</span>
-                </span>
-                <span class="stay-ticket__meta">
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró 13:00</span>
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed">2 h 18 min</strong></span>
-                </span>
-              </span>
-              <span class="stay-ticket__action">
-                <span class="stay-ticket__rate">$5.000/h</span>
-                <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
-              </span>
-            </a>
-
-            <a class="stay-ticket" href="#/salida" aria-label="Cobrar salida de JHG 27D, moto">
-              <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg></span>
-              <span class="stay-ticket__main">
-                <span class="stay-ticket__top">
-                  <strong class="plate">JHG 27D</strong>
-                  <span class="stay-ticket__type">Moto</span>
-                </span>
-                <span class="stay-ticket__meta">
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-clock"></use></svg>Entró 14:31</span>
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-hourglass-medium"></use></svg>Lleva <strong class="stay-ticket__elapsed">47 min</strong></span>
-                </span>
-              </span>
-              <span class="stay-ticket__action">
-                <span class="stay-ticket__rate">$2.500/h</span>
-                <span class="stay-ticket__cta">Cobrar <svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
-              </span>
-            </a>
+          <div class="patio__list" id="patioList">
+            <p class="field__hint" id="patioEmpty">No hay vehículos en patio.</p>
           </div>
         </section>
       </section>
@@ -487,93 +353,90 @@
             </header>
 
             <form id="checkoutForm" class="checkout-form" novalidate>
-              <div class="co-vehicle">
-                <div class="co-vehicle__id">
-                  <span class="co-label">Vehículo en cobro</span>
-                  <strong class="plate plate--xl">PXT 318</strong>
-                </div>
-                <span class="vehicle-tag"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span>
-              </div>
-
-              <div class="co-times">
-                <div class="co-time">
-                  <span class="co-label">Entrada</span>
-                  <strong class="co-time__value">11:36</strong>
-                </div>
-                <span class="co-times__arrow" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
-                <div class="co-time">
-                  <label class="co-label" for="exitTime">Salida</label>
-                  <input class="input input--time" type="time" id="exitTime" name="exitTime" step="60" value="15:18">
-                </div>
-              </div>
-
-              <div class="calc">
-                <div class="calc__row">
-                  <span>Tiempo en patio</span>
-                  <strong>3 h 42 min</strong>
-                </div>
-                <div class="calc__row">
-                  <span>Tarifa <span class="calc__sub">Carro · por hora o fracción</span></span>
-                  <strong>$5.000/h</strong>
-                </div>
-                <div class="calc__row">
-                  <span>Tiempo facturable <span class="calc__sub">se redondea hacia arriba</span></span>
-                  <strong>4 h</strong>
-                </div>
-              </div>
-
-              <div class="perf" aria-hidden="true"></div>
-
-              <div class="co-total">
-                <span>Total a cobrar</span>
-                <strong>$20.000</strong>
-              </div>
-
-              <fieldset class="pay-block">
-                <legend class="co-label">Forma de pago</legend>
-                <div class="paymethods" role="radiogroup" aria-label="Forma de pago">
-                  <button type="button" class="payopt" role="radio" aria-checked="false">Efectivo</button>
-                  <button type="button" class="payopt" role="radio" aria-checked="false">Transferencia</button>
-                  <button type="button" class="payopt is-selected" role="radio" aria-checked="true">Validación</button>
-                </div>
-              </fieldset>
-
-              <div class="validation-box" id="validationBox">
-                <div class="field">
-                  <label for="valEntity">Entidad que valida <span class="optional">(opcional)</span></label>
-                  <input class="input" type="text" id="valEntity" name="valEntity" maxlength="48" autocomplete="off" value="Clínica San Rafael" placeholder="Ej. Clínica del Norte">
-                </div>
-                <div class="field-row">
+              <div id="exitSearchBlock">
+                <div class="plate-fields">
                   <div class="field">
-                    <label for="valAmount">Ingreso por validación</label>
-                    <div class="money-input">
-                      <span class="money-input__prefix" aria-hidden="true">$</span>
-                      <input type="text" id="valAmount" name="valAmount" inputmode="numeric" autocomplete="off" maxlength="9" value="12000">
+                    <label for="exitPlate">Placa</label>
+                    <input class="input input--plate" id="exitPlate" name="exitPlate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123">
+                  </div>
+                  <div class="field">
+                    <label for="exitPlateConfirm">Confirmar placa</label>
+                    <input class="input input--plate" id="exitPlateConfirm" name="exitPlateConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123">
+                  </div>
+                </div>
+                <p class="field__hint" id="exitSearchHint">Escribe la placa dos veces o elige un vehículo en «En patio».</p>
+                <button type="button" class="btn btn--outline btn--block" id="calcExit" style="margin-top:12px">
+                  <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+                  <span>Calcular salida</span>
+                </button>
+                <div class="option-list" id="exitOptions" hidden></div>
+              </div>
+
+              <div id="checkoutResult" hidden>
+                <div class="co-vehicle">
+                  <div class="co-vehicle__id">
+                    <span class="co-label">Vehículo en cobro</span>
+                    <strong class="plate plate--xl" id="exitPlateLabel">—</strong>
+                  </div>
+                  <span class="vehicle-tag" id="exitTypeTag"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Vehículo</span>
+                </div>
+
+                <div class="co-times">
+                  <div class="co-time">
+                    <span class="co-label">Entrada</span>
+                    <strong class="co-time__value" id="exitEntryTime">—</strong>
+                  </div>
+                  <span class="co-times__arrow" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
+                  <div class="co-time">
+                    <span class="co-label">Salida (hora del equipo)</span>
+                    <strong class="co-time__value" id="exitOutTime">—</strong>
+                  </div>
+                </div>
+
+                <p class="field__hint" id="exitParkingInfo">—</p>
+
+                <div class="calc">
+                  <div class="calc__row">
+                    <span>Tiempo en patio</span>
+                    <strong id="exitElapsed">—</strong>
+                  </div>
+                  <div class="calc__row">
+                    <span>Tarifa <span class="calc__sub" id="exitRateSub">—</span></span>
+                    <strong id="exitRate">—</strong>
+                  </div>
+                  <div class="calc__row">
+                    <span>Tiempo facturable <span class="calc__sub">se redondea hacia arriba</span></span>
+                    <strong id="exitBillable">—</strong>
+                  </div>
+                </div>
+
+                <div class="perf" aria-hidden="true"></div>
+
+                <div class="co-total">
+                  <span>Total a cobrar</span>
+                  <strong id="exitTotal">—</strong>
+                </div>
+
+                <fieldset class="pay-block" id="paymentBlock">
+                  <legend class="co-label">¿Recibió el pago?</legend>
+                  <div class="paymethods" aria-label="Confirmación de pago">
+                    <button type="button" class="payopt" id="payYes">Sí, recibido</button>
+                    <button type="button" class="payopt" id="payNo">No</button>
+                  </div>
+                </fieldset>
+
+                <div class="exit-operator">
+                  <div class="exit-operator__summary">
+                    <div>
+                      <span class="co-label">Registra la salida</span>
+                      <strong id="exitActor">—</strong>
                     </div>
+                    <a class="btn btn--quiet btn--sm" href="#/registro">Cambiar</a>
                   </div>
-                  <div class="field">
-                    <span class="label">Paga el cliente</span>
-                    <output class="cashout" id="valCash">$ 8.000</output>
-                  </div>
-                </div>
-                <p class="field__hint">Si la validación cubre solo una parte, el resto se cobra en efectivo.</p>
-              </div>
-
-              <div class="exit-operator">
-                <div class="exit-operator__summary">
-                  <div>
-                    <span class="co-label">Registra la salida</span>
-                    <strong>Laura Gómez · CC 1.020.334.556</strong>
-                  </div>
-                  <button type="button" class="btn btn--quiet btn--sm">Cambiar</button>
                 </div>
               </div>
 
-              <button type="submit" class="btn btn--primary btn--block" id="confirmExit">
-                <svg class="ico" aria-hidden="true"><use href="#i-sign-out"></use></svg>
-                <span>Confirmar salida</span>
-                <svg class="ico ico--end" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
-              </button>
+              <p class="field__hint" id="exitMessage" role="status"></p>
             </form>
           </section>
 
@@ -583,15 +446,15 @@
                 <p class="panel-kicker">Referencia</p>
                 <h2>Tarifas vigentes</h2>
               </header>
-              <p class="salida-rates__note">Se cobra por hora o fracción: 61 minutos pagan 2 horas.</p>
-              <div class="rate-mini">
+              <p class="salida-rates__note">Menos de 2 minutos no se cobra. Desde 2 minutos se aplica la modalidad configurada por parqueadero y tipo.</p>
+              <div class="rate-mini" id="salidaRates">
                 <div class="rate-mini__row">
-                  <span><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span>
-                  <strong>$5.000/h</strong>
+                  <span><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Vehículo</span>
+                  <strong>Tarifa vigente</strong>
                 </div>
                 <div class="rate-mini__row">
                   <span><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span>
-                  <strong>$2.500/h</strong>
+                  <strong>Tarifa vigente</strong>
                 </div>
               </div>
               <a class="btn btn--outline btn--block salida-rates__link" href="#/tarifas">
@@ -616,7 +479,7 @@
               <span data-current-date>Miércoles 30 de diciembre</span>
             </p>
             <h1 id="historialTitle">Historial del día</h1>
-            <p class="pagehead__lede">Cada salida cobrada hoy, con su tiempo, su valor y la forma en que entró el dinero.</p>
+            <p class="pagehead__lede">Cada salida cobrada hoy según la hora local del equipo, con su tiempo y su valor.</p>
           </div>
           <button type="button" class="btn btn--outline" id="exportCsv">
             <svg class="ico" aria-hidden="true"><use href="#i-download-simple"></use></svg>
@@ -632,18 +495,18 @@
             </div>
             <div class="total-card__amount">
               <span class="total-card__currency" aria-hidden="true">$</span>
-              <strong>67.500</strong>
+              <strong id="historyTotal">0</strong>
               <span class="total-card__unit">COP</span>
             </div>
-            <p class="total-card__sub">6 salidas cobradas <span class="dot-sep" aria-hidden="true">·</span> Ticket promedio <strong>$ 11.250</strong></p>
+            <p class="total-card__sub" id="historySub">0 salidas cobradas</p>
             <div class="total-card__foot">
               <div>
                 <span>En patio ahora</span>
-                <strong>4</strong>
+                <strong id="historyInPatio">0</strong>
               </div>
-              <div title="Estimado con las tarifas actuales y la hora de este momento.">
-                <span>Por cobrar (aprox.)</span>
-                <strong>$ 55.000</strong>
+              <div>
+                <span>Finalizados hoy</span>
+                <strong id="historyFinished">0</strong>
               </div>
             </div>
           </section>
@@ -651,29 +514,21 @@
           <section class="close-card" aria-labelledby="closeTitle">
             <div class="close-card__head">
               <h2 id="closeTitle">Cuadre del día</h2>
-              <span class="close-card__tag">Detalle por método</span>
+              <span class="close-card__tag">Detalle por tipo y parqueadero</span>
             </div>
-            <div class="ledger">
+            <div class="ledger" id="historyLedger">
               <div class="ledger__row">
-                <span class="ledger__label"><span class="ledger__mark ledger__mark--cash" aria-hidden="true"></span>Efectivo</span>
-                <strong>$ 29.000</strong>
-              </div>
-              <div class="ledger__row">
-                <span class="ledger__label"><span class="ledger__mark ledger__mark--transfer" aria-hidden="true"></span>Transferencias</span>
-                <strong>$ 5.000</strong>
-              </div>
-              <div class="ledger__row ledger__row--validation">
-                <span class="ledger__label"><span class="ledger__mark ledger__mark--validation" aria-hidden="true"></span>Validaciones <em>3</em></span>
-                <strong>$ 33.500</strong>
+                <span class="ledger__label">Sin movimientos hoy</span>
+                <strong>$ 0</strong>
               </div>
             </div>
             <div class="ledger__total">
               <span>Total recaudado</span>
-              <strong>$ 67.500</strong>
+              <strong id="historyLedgerTotal">$ 0</strong>
             </div>
             <p class="close-card__note">
               <svg class="ico" aria-hidden="true"><use href="#i-info"></use></svg>
-              <span>Incluye <strong>$ 33.500</strong> ingresados por <strong>3 validaciones</strong>.</span>
+              <span id="historyNote">Las salidas se cobran con la tarifa vigente al confirmar el pago.</span>
             </p>
           </section>
         </div>
@@ -689,253 +544,41 @@
                 <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
                 <input type="search" id="historySearch" placeholder="Buscar placa" aria-label="Buscar movimientos por placa" autocomplete="off" spellcheck="false">
               </div>
-              <div class="filter-chips" id="historyFilters" role="group" aria-label="Filtrar por forma de pago">
-                <button type="button" class="filter-chip is-active" aria-pressed="true">Todos</button>
-                <button type="button" class="filter-chip" aria-pressed="false">Efectivo</button>
-                <button type="button" class="filter-chip" aria-pressed="false">Transferencia</button>
-                <button type="button" class="filter-chip" aria-pressed="false">Validación</button>
+              <div class="filter-chips" id="historyFilters" role="group" aria-label="Filtrar por tipo de vehículo">
+                <button type="button" class="filter-chip is-active" aria-pressed="true" data-tipo-filter="">Todos</button>
+                <button type="button" class="filter-chip" aria-pressed="false" data-tipo-filter="VEHICULO">Vehículo</button>
+                <button type="button" class="filter-chip" aria-pressed="false" data-tipo-filter="MOTO">Moto</button>
               </div>
             </div>
           </header>
 
           <div class="table-wrap">
             <table class="history-table">
-              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, hora de entrada, hora de salida, tiempo, valor y forma de pago.</caption>
+              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, hora de entrada, hora de salida, tiempo, valor y comprobante.</caption>
               <thead>
                 <tr>
                   <th scope="col">Placa</th>
                   <th scope="col">Vehículo</th>
+                  <th scope="col">Parqueadero</th>
                   <th scope="col">Entrada</th>
                   <th scope="col">Salida</th>
                   <th scope="col">Tiempo</th>
                   <th scope="col" class="num">Valor</th>
-                  <th scope="col">Pago</th>
                   <th scope="col"><span class="sr-only">Ver comprobante</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody id="historyBody">
                 <tr class="history-row">
-                  <td><strong class="plate plate--sm">GTR 60F</strong></td>
-                  <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span></td>
-                  <td><span class="time-cell">10:00</span></td>
-                  <td><span class="time-cell">14:20</span></td>
-                  <td>4 h 20 min</td>
-                  <td class="num"><span class="value-cell">$ 12.500</span></td>
-                  <td>
-                    <span class="pay-cell">
-                      <span class="pay-badge pay-badge--validacion"><svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>Validación</span>
-                      <small class="pay-split">Cubre el 100%</small>
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="rowaction__btn" data-open-receipt aria-label="Ver comprobante de GTR 60F" title="Ver comprobante">
-                      <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-                    </button>
-                  </td>
-                </tr>
-                <tr class="history-row">
-                  <td><strong class="plate plate--sm">LKM 119</strong></td>
-                  <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span></td>
-                  <td><span class="time-cell">13:12</span></td>
-                  <td><span class="time-cell">14:00</span></td>
-                  <td>48 min</td>
-                  <td class="num"><span class="value-cell">$ 5.000</span></td>
-                  <td>
-                    <span class="pay-cell">
-                      <span class="pay-badge pay-badge--transferencia"><svg class="ico" aria-hidden="true"><use href="#i-bank"></use></svg>Transferencia</span>
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="rowaction__btn" data-open-receipt aria-label="Ver comprobante de LKM 119" title="Ver comprobante">
-                      <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-                    </button>
-                  </td>
-                </tr>
-                <tr class="history-row">
-                  <td><strong class="plate plate--sm">CJZ 552</strong></td>
-                  <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span></td>
-                  <td><span class="time-cell">12:54</span></td>
-                  <td><span class="time-cell">13:55</span></td>
-                  <td>1 h 01 min</td>
-                  <td class="num"><span class="value-cell">$ 10.000</span></td>
-                  <td>
-                    <span class="pay-cell">
-                      <span class="pay-badge pay-badge--validacion"><svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>Validación</span>
-                      <small class="pay-split">Validó $ 6.000</small>
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="rowaction__btn" data-open-receipt aria-label="Ver comprobante de CJZ 552" title="Ver comprobante">
-                      <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-                    </button>
-                  </td>
-                </tr>
-                <tr class="history-row">
-                  <td><strong class="plate plate--sm">RQT 83C</strong></td>
-                  <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span></td>
-                  <td><span class="time-cell">12:03</span></td>
-                  <td><span class="time-cell">13:15</span></td>
-                  <td>1 h 12 min</td>
-                  <td class="num"><span class="value-cell">$ 5.000</span></td>
-                  <td>
-                    <span class="pay-cell">
-                      <span class="pay-badge pay-badge--efectivo"><svg class="ico" aria-hidden="true"><use href="#i-coins"></use></svg>Efectivo</span>
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="rowaction__btn" data-open-receipt aria-label="Ver comprobante de RQT 83C" title="Ver comprobante">
-                      <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-                    </button>
-                  </td>
-                </tr>
-                <tr class="history-row">
-                  <td><strong class="plate plate--sm">TQS 410</strong></td>
-                  <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span></td>
-                  <td><span class="time-cell">11:00</span></td>
-                  <td><span class="time-cell">13:05</span></td>
-                  <td>2 h 05 min</td>
-                  <td class="num"><span class="value-cell">$ 15.000</span></td>
-                  <td>
-                    <span class="pay-cell">
-                      <span class="pay-badge pay-badge--efectivo"><svg class="ico" aria-hidden="true"><use href="#i-coins"></use></svg>Efectivo</span>
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="rowaction__btn" data-open-receipt aria-label="Ver comprobante de TQS 410" title="Ver comprobante">
-                      <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-                    </button>
-                  </td>
-                </tr>
-                <tr class="history-row">
-                  <td><strong class="plate plate--sm">HBD 720</strong></td>
-                  <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span></td>
-                  <td><span class="time-cell">09:00</span></td>
-                  <td><span class="time-cell">12:45</span></td>
-                  <td>3 h 45 min</td>
-                  <td class="num"><span class="value-cell">$ 20.000</span></td>
-                  <td>
-                    <span class="pay-cell">
-                      <span class="pay-badge pay-badge--validacion"><svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>Validación</span>
-                      <small class="pay-split">Validó $ 15.000</small>
-                    </span>
-                  </td>
-                  <td>
-                    <button type="button" class="rowaction__btn" data-open-receipt aria-label="Ver comprobante de HBD 720" title="Ver comprobante">
-                      <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
-                    </button>
-                  </td>
+                  <td colspan="8">Cargando movimientos…</td>
                 </tr>
               </tbody>
             </table>
 
-            <div class="history-cards">
-              <button type="button" class="history-card" data-open-receipt>
-                <span class="history-card__main">
-                  <span class="history-card__plate-row">
-                    <strong class="plate plate--sm">GTR 60F</strong>
-                    <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span>
-                  </span>
-                  <span class="history-card__meta">
-                    <span>Entrada <strong>10:00</strong></span>
-                    <span>Salida <strong>14:20</strong></span>
-                    <span><strong>4 h 20 min</strong></span>
-                  </span>
-                </span>
-                <span class="history-card__value">
-                  <strong>$ 12.500</strong>
-                  <span class="pay-badge pay-badge--validacion"><svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>Validación</span>
-                </span>
-              </button>
-              <button type="button" class="history-card" data-open-receipt>
-                <span class="history-card__main">
-                  <span class="history-card__plate-row">
-                    <strong class="plate plate--sm">LKM 119</strong>
-                    <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span>
-                  </span>
-                  <span class="history-card__meta">
-                    <span>Entrada <strong>13:12</strong></span>
-                    <span>Salida <strong>14:00</strong></span>
-                    <span><strong>48 min</strong></span>
-                  </span>
-                </span>
-                <span class="history-card__value">
-                  <strong>$ 5.000</strong>
-                  <span class="pay-badge pay-badge--transferencia"><svg class="ico" aria-hidden="true"><use href="#i-bank"></use></svg>Transferencia</span>
-                </span>
-              </button>
-              <button type="button" class="history-card" data-open-receipt>
-                <span class="history-card__main">
-                  <span class="history-card__plate-row">
-                    <strong class="plate plate--sm">CJZ 552</strong>
-                    <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span>
-                  </span>
-                  <span class="history-card__meta">
-                    <span>Entrada <strong>12:54</strong></span>
-                    <span>Salida <strong>13:55</strong></span>
-                    <span><strong>1 h 01 min</strong></span>
-                  </span>
-                </span>
-                <span class="history-card__value">
-                  <strong>$ 10.000</strong>
-                  <span class="pay-badge pay-badge--validacion"><svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>Validación</span>
-                </span>
-              </button>
-              <button type="button" class="history-card" data-open-receipt>
-                <span class="history-card__main">
-                  <span class="history-card__plate-row">
-                    <strong class="plate plate--sm">RQT 83C</strong>
-                    <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span>
-                  </span>
-                  <span class="history-card__meta">
-                    <span>Entrada <strong>12:03</strong></span>
-                    <span>Salida <strong>13:15</strong></span>
-                    <span><strong>1 h 12 min</strong></span>
-                  </span>
-                </span>
-                <span class="history-card__value">
-                  <strong>$ 5.000</strong>
-                  <span class="pay-badge pay-badge--efectivo"><svg class="ico" aria-hidden="true"><use href="#i-coins"></use></svg>Efectivo</span>
-                </span>
-              </button>
-              <button type="button" class="history-card" data-open-receipt>
-                <span class="history-card__main">
-                  <span class="history-card__plate-row">
-                    <strong class="plate plate--sm">TQS 410</strong>
-                    <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span>
-                  </span>
-                  <span class="history-card__meta">
-                    <span>Entrada <strong>11:00</strong></span>
-                    <span>Salida <strong>13:05</strong></span>
-                    <span><strong>2 h 05 min</strong></span>
-                  </span>
-                </span>
-                <span class="history-card__value">
-                  <strong>$ 15.000</strong>
-                  <span class="pay-badge pay-badge--efectivo"><svg class="ico" aria-hidden="true"><use href="#i-coins"></use></svg>Efectivo</span>
-                </span>
-              </button>
-              <button type="button" class="history-card" data-open-receipt>
-                <span class="history-card__main">
-                  <span class="history-card__plate-row">
-                    <strong class="plate plate--sm">HBD 720</strong>
-                    <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>Carro</span>
-                  </span>
-                  <span class="history-card__meta">
-                    <span>Entrada <strong>09:00</strong></span>
-                    <span>Salida <strong>12:45</strong></span>
-                    <span><strong>3 h 45 min</strong></span>
-                  </span>
-                </span>
-                <span class="history-card__value">
-                  <strong>$ 20.000</strong>
-                  <span class="pay-badge pay-badge--validacion"><svg class="ico" aria-hidden="true"><use href="#i-storefront"></use></svg>Validación</span>
-                </span>
-              </button>
-            </div>
+            <div class="history-cards" id="historyCards"></div>
           </div>
 
-          <footer class="history-foot">
-            <span>6 movimientos</span>
+          <footer class="history-foot" id="historyFoot">
+            <span>0 movimientos</span>
             <span>Abre un movimiento para ver su comprobante.</span>
           </footer>
         </section>
@@ -963,42 +606,20 @@
             <header class="panel__head">
               <div>
                 <p class="step-label"><span class="step-label__num">05</span> Tarifas</p>
-                <h2 id="tarifasFormTitle">Valor por hora o fracción</h2>
+                <h2 id="tarifasFormTitle">Parámetros por parqueadero y tipo</h2>
               </div>
             </header>
 
-            <form id="ratesForm" class="rates-form" novalidate>
-              <div class="rates-grid rates-grid--page">
-                <div class="rate-field">
-                  <label class="rate-field__type" for="rateCarro">
-                    <svg class="ico" aria-hidden="true"><use href="#i-car"></use></svg>
-                    Carro
-                  </label>
-                  <div class="money-input">
-                    <span class="money-input__prefix" aria-hidden="true">$</span>
-                    <input id="rateCarro" type="number" inputmode="numeric" min="0" max="1000000" step="100" value="5000" aria-label="Tarifa por hora o fracción para carro">
-                    <span class="money-input__suffix" aria-hidden="true">/h</span>
-                  </div>
-                  <span class="rate-field__unit">COP por hora o fracción</span>
-                </div>
+            <p class="field__hint" id="ratesNotice" role="status">Solo un administrador puede modificar las tarifas.</p>
 
-                <div class="rate-field">
-                  <label class="rate-field__type" for="rateMoto">
-                    <svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>
-                    Moto
-                  </label>
-                  <div class="money-input">
-                    <span class="money-input__prefix" aria-hidden="true">$</span>
-                    <input id="rateMoto" type="number" inputmode="numeric" min="0" max="1000000" step="100" value="2500" aria-label="Tarifa por hora o fracción para moto">
-                    <span class="money-input__suffix" aria-hidden="true">/h</span>
-                  </div>
-                  <span class="rate-field__unit">COP por hora o fracción</span>
-                </div>
+            <form id="ratesForm" class="rates-form" novalidate>
+              <div class="rates-grid rates-grid--page" id="ratesGrid">
+                <p class="field__hint">Cargando parámetros…</p>
               </div>
 
               <div class="tarifas-actions">
                 <a class="btn btn--quiet" href="#/salida">Cancelar</a>
-                <button type="submit" class="btn btn--primary">
+                <button type="submit" class="btn btn--primary" id="saveRates">
                   <span>Guardar tarifas</span>
                   <svg class="ico ico--end" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
                 </button>
@@ -1008,20 +629,20 @@
 
           <aside class="rule-card" aria-labelledby="ruleTitle">
             <p class="rule-card__kicker">Regla de cobro</p>
-            <h2 id="ruleTitle">Por hora o fracción</h2>
-            <p class="rule-card__lede">El tiempo en patio se redondea hacia arriba: cada hora iniciada se cobra completa.</p>
+            <h2 id="ruleTitle">Hora o fracción / tarifa única</h2>
+            <p class="rule-card__lede">Permanencia menor a 2 minutos: no se cobra. Desde 2 minutos se aplica la modalidad de cada parqueadero y tipo de vehículo.</p>
             <div class="rule-examples">
               <div class="rule-example">
-                <span>48 minutos</span>
-                <strong>1 h</strong>
+                <span>Hora o fracción</span>
+                <strong>61 min → 2 h</strong>
               </div>
               <div class="rule-example">
-                <span>61 minutos</span>
-                <strong>2 h</strong>
+                <span>Tarifa única</span>
+                <strong>Valor fijo</strong>
               </div>
               <div class="rule-example">
-                <span>3 h 42 min</span>
-                <strong>4 h</strong>
+                <span>Menos de 2 min</span>
+                <strong>$ 0</strong>
               </div>
             </div>
             <p class="rule-card__foot">
@@ -1034,60 +655,38 @@
     </main>
   </div>
 
-  <!-- ============ DIÁLOGO COMPROBANTE (muestra estática) ============ -->
+  <!-- ============ DIÁLOGO DE TIQUETE ============ -->
   <dialog class="modal modal--receipt" id="receiptDialog" aria-labelledby="receiptTitle">
     <div class="modal__card receipt" role="document">
       <div class="receipt__head">
         <div>
-          <p class="modal__eyebrow">Garita · Comprobante</p>
-          <h2 id="receiptTitle">Salida cobrada</h2>
+          <p class="modal__eyebrow">Garita · Tiquete</p>
+          <h2 id="receiptTitle">Tiquete</h2>
         </div>
-        <button type="button" class="iconbtn" data-close-receipt aria-label="Cerrar comprobante">
+        <button type="button" class="iconbtn" data-close-receipt aria-label="Cerrar tiquete">
           <svg class="ico" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
       </div>
 
-      <div class="receipt__plate-row">
-        <div>
-          <span class="receipt__plate-label">Placa</span>
-          <strong class="plate">GTR 60F</strong>
-        </div>
-        <span class="vehicle-tag vehicle-tag--dark"><svg class="ico" aria-hidden="true"><use href="#i-motorcycle"></use></svg>Moto</span>
-      </div>
-
-      <div class="receipt__grid">
-        <div class="receipt__item"><span>Entrada</span><strong>10:00 · MIÉ 30 DIC</strong></div>
-        <div class="receipt__item"><span>Salida</span><strong>14:20 · MIÉ 30 DIC</strong></div>
-        <div class="receipt__item"><span>Tiempo en patio</span><strong>4 h 20 min</strong></div>
-        <div class="receipt__item"><span>Tarifa</span><strong>$2.500/h · 5 h o fracción</strong></div>
-      </div>
-
       <div class="receipt__section">
-        <h3>Pago</h3>
-        <div class="rline"><span>Ingreso por validación</span><strong>$ 12.500</strong></div>
-        <div class="rline"><span>Entidad que valida</span><strong>Centro Comercial Plaza Norte</strong></div>
-        <div class="rline rline--total"><span>Total</span><strong>$ 12.500</strong></div>
+        <p class="field__hint" id="receiptMeta"></p>
+        <pre class="ticket-text" id="ticketText"></pre>
       </div>
 
-      <div class="receipt__section">
-        <h3>Responsables</h3>
-        <div class="receipt__ops">
-          <div class="receipt__op">
-            <span>Registró la entrada</span>
-            <strong>Camilo Restrepo</strong>
-            <small>Cédula de ciudadanía · 1.017.234.890</small>
-          </div>
-          <div class="receipt__op">
-            <span>Registró la salida</span>
-            <strong>Andrés Salazar</strong>
-            <small>Cédula de ciudadanía · 1.032.456.789</small>
-          </div>
-        </div>
+      <div class="modal__actions receipt__actions">
+        <button type="button" class="btn btn--outline" id="receiptPrint">
+          <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
+          Imprimir
+        </button>
+        <button type="button" class="btn btn--primary" id="receiptMark" hidden>
+          <span>Marcar como impreso</span>
+        </button>
+        <button type="button" class="btn btn--quiet" data-close-receipt>Cerrar</button>
       </div>
-
-      <p class="receipt__foot">Miércoles 30 de diciembre · 14:20 · Comprobante generado en este equipo.</p>
-      <button type="button" class="btn btn--primary btn--block" data-close-receipt>Listo</button>
     </div>
   </dialog>
+
+  <div id="printArea" aria-hidden="true"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
