@@ -1920,9 +1920,10 @@
   function parseEntryImportRows(rows, placasRegistradas = new Set()) {
     const errors = [];
     const entries = [];
+    const skipped = [];
     const seenPlates = new Set();
     if (!Array.isArray(rows) || !rows.length) {
-      return { entries, errors: ['El archivo está vacío.'] };
+      return { entries, errors: ['El archivo está vacío.'], skipped };
     }
     const header = (rows[0] || []).map(normalizeImportText);
     const findColumn = (names) => header.findIndex((item) => names.includes(item));
@@ -1933,7 +1934,7 @@
 
     if (colTipo < 0 || colPlaca < 0 || colParque < 0 || colHora < 0) {
       errors.push('El archivo debe tener las columnas: Tipo de vehiculo, Placa, Parque y Hora de entrada.');
-      return { entries, errors };
+      return { entries, errors, skipped };
     }
 
     for (let index = 1; index < rows.length; index += 1) {
@@ -1954,10 +1955,10 @@
         errors.push(`${prefix}: la placa no es válida.`);
       } else if (seenPlates.has(placa)) {
         placaValida = false;
-        errors.push(`${prefix}: la placa está repetida en el archivo.`);
+        skipped.push(`${prefix}: placa repetida en el archivo (duplicado, no se importa).`);
       } else if (placasRegistradas.has(placa)) {
         placaValida = false;
-        errors.push(`${prefix}: la placa ya está registrada.`);
+        skipped.push(`${prefix}: la placa ya está registrada (duplicado, no se importa).`);
       } else {
         seenPlates.add(placa);
       }
@@ -1987,10 +1988,10 @@
       }
     }
 
-    if (!entries.length && !errors.length) {
+    if (!entries.length && !errors.length && !skipped.length) {
       errors.push('El archivo no tiene filas para importar.');
     }
-    return { entries, errors };
+    return { entries, errors, skipped };
   }
 
   function setEntryImportStatus(message, kind = '') {
@@ -2084,12 +2085,23 @@
           .map((item) => normalizeImportPlate(item.placa))
           .filter(Boolean)
       );
-      const { entries, errors } = parseEntryImportRows(rows, placasRegistradas);
+      const { entries, errors, skipped } = parseEntryImportRows(rows, placasRegistradas);
       if (errors.length) {
         const shown = errors.slice(0, 10).join('\n');
         const extra = errors.length > 10 ? `\n... y ${errors.length - 10} errores más` : '';
         setEntryImportStatus(`${shown}${extra}`, 'error');
         showToast('El archivo tiene errores; no se importó nada.', 'error');
+        return;
+      }
+
+      const formatList = (items) => {
+        const shown = items.slice(0, 10).join('\n');
+        return items.length > 10 ? `${shown}\n... y ${items.length - 10} más` : shown;
+      };
+
+      if (!entries.length) {
+        setEntryImportStatus(`No se importó ningún ingreso: todos son duplicados.\n${formatList(skipped)}`, 'error');
+        showToast(`No se importó nada: ${skipped.length} duplicado(s) omitido(s).`, 'warning');
         return;
       }
 
@@ -2115,11 +2127,19 @@
       }
 
       await refreshCounts();
+      const skippedBlock = skipped.length
+        ? `\nDuplicados omitidos (${skipped.length}):\n${formatList(skipped)}`
+        : '';
+      const errorsBlock = importErrors.length
+        ? `\nErrores (${importErrors.length}):\n${formatList(importErrors)}`
+        : '';
+
       if (importErrors.length) {
-        const shown = importErrors.slice(0, 10).join('\n');
-        const extra = importErrors.length > 10 ? `\n... y ${importErrors.length - 10} errores más` : '';
-        setEntryImportStatus(`Importados ${imported} de ${entries.length}. Errores:\n${shown}${extra}`, 'error');
-        showToast(`Importados ${imported}; ${importErrors.length} con error.`, 'warning');
+        setEntryImportStatus(`Importados ${imported} de ${entries.length}.${errorsBlock}${skippedBlock}`, 'error');
+        showToast(`Importados ${imported}; ${importErrors.length} con error; ${skipped.length} duplicado(s) omitido(s).`, 'warning');
+      } else if (skipped.length) {
+        setEntryImportStatus(`Importados ${imported} ingresos correctamente.${skippedBlock}`, 'ok');
+        showToast(`Importados ${imported}; ${skipped.length} duplicado(s) omitido(s).`, 'ok');
       } else {
         setEntryImportStatus(`Importados ${imported} ingresos correctamente.`, 'ok');
         showToast(`Importados ${imported} ingresos.`, 'ok');
