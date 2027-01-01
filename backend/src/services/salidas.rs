@@ -8,18 +8,20 @@ use crate::models::{
     TipoVehiculo, UsuarioRef,
 };
 use crate::pricing;
-use crate::services::ingresos::{cargar_abiertos_por_placa, obtener_ingreso};
+use crate::services::ingresos::{
+    cargar_abierto_por_codigo, cargar_abiertos_por_placa, obtener_ingreso,
+};
 use crate::services::tiquetes::{
     construir_tiquete_salida, obtener_tiquete, DatosTiqueteSalida,
 };
 use crate::tiempo::{formatear_bd, formatear_duracion, parsear_bd, Reloj};
 use crate::validation::{
-    normalizar_placa, parse_tipo_pago, requerido, validar_email, validar_placa,
+    identidad_vehiculo, parse_tipo_pago, requerido, validar_email, validar_placa_opcional,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-pub const MENSAJE_PLACAS_NO_COINCIDEN: &str = "Las placas no coinciden";
-pub const MENSAJE_SIN_INGRESO_ABIERTO: &str = "La placa no tiene un ingreso registrado";
+pub const MENSAJE_PLACAS_NO_COINCIDEN: &str = "La placa o ID no coincide";
+pub const MENSAJE_SIN_INGRESO_ABIERTO: &str = "La placa o ID no tiene un ingreso registrado";
 pub const MENSAJE_PAGO_NO_RECIBIDO: &str = "No se realizó el cobro";
 
 fn parse_modalidad_bd(texto: &str) -> Result<Modalidad, AppError> {
@@ -95,7 +97,7 @@ fn obtener_salida_por_ingreso(
 ) -> Result<Option<SalidaDto>, AppError> {
     let fila = conn
         .query_row(
-            "SELECT s.id, s.codigo, s.ingreso_id, i.placa, i.tipo_vehiculo, i.parqueadero,
+            "SELECT s.id, s.codigo, s.ingreso_id, i.codigo, i.placa, i.tipo_vehiculo, i.parqueadero,
                     i.ingreso_en, s.salida_en, s.segundos_permanencia, s.minutos_permanencia,
                     s.modalidad, s.valor_tarifa, s.horas_cobradas, s.total, s.tipo_pago,
                     u.id, u.tipo_documento, u.nombre_completo, COALESCE(u.email, ''), u.cedula, u.perfil,
@@ -112,17 +114,17 @@ fn obtener_salida_por_ingreso(
                     fila.get::<_, String>(1)?,
                     fila.get::<_, String>(2)?,
                     fila.get::<_, String>(3)?,
-                    fila.get::<_, String>(4)?,
+                    fila.get::<_, Option<String>>(4)?,
                     fila.get::<_, String>(5)?,
                     fila.get::<_, String>(6)?,
                     fila.get::<_, String>(7)?,
-                    fila.get::<_, i64>(8)?,
+                    fila.get::<_, String>(8)?,
                     fila.get::<_, i64>(9)?,
-                    fila.get::<_, String>(10)?,
-                    fila.get::<_, i64>(11)?,
+                    fila.get::<_, i64>(10)?,
+                    fila.get::<_, String>(11)?,
                     fila.get::<_, i64>(12)?,
                     fila.get::<_, i64>(13)?,
-                    fila.get::<_, String>(14)?,
+                    fila.get::<_, i64>(14)?,
                     fila.get::<_, String>(15)?,
                     fila.get::<_, String>(16)?,
                     fila.get::<_, String>(17)?,
@@ -131,9 +133,10 @@ fn obtener_salida_por_ingreso(
                     fila.get::<_, String>(20)?,
                     fila.get::<_, String>(21)?,
                     fila.get::<_, String>(22)?,
-                    fila.get::<_, i64>(23)?,
-                    fila.get::<_, Option<String>>(24)?,
+                    fila.get::<_, String>(23)?,
+                    fila.get::<_, i64>(24)?,
                     fila.get::<_, Option<String>>(25)?,
+                    fila.get::<_, Option<String>>(26)?,
                 ))
             },
         )
@@ -143,6 +146,7 @@ fn obtener_salida_por_ingreso(
         id,
         codigo,
         ingreso_id,
+        codigo_ingreso,
         placa,
         tipo,
         parque,
@@ -175,6 +179,7 @@ fn obtener_salida_por_ingreso(
         id,
         codigo,
         ingreso_id,
+        codigo_ingreso,
         placa,
         tipo_vehiculo: parse_tipo_bd(&tipo)?,
         parqueadero: parse_parque_bd(&parque)?,
@@ -204,23 +209,41 @@ fn obtener_salida_por_ingreso(
     }))
 }
 
-fn validar_placas_salida(placa: &str, confirmar_placa: &str) -> Result<String, AppError> {
-    let placa_normalizada = validar_placa(placa)?;
-    let confirmacion = requerido(
-        confirmar_placa,
-        "confirmar_placa",
-        "La confirmación de la placa es obligatoria.",
+fn normalizar_identificador_salida(valor: &str) -> String {
+    valor
+        .chars()
+        .filter(|caracter| !caracter.is_whitespace())
+        .flat_map(|caracter| caracter.to_uppercase())
+        .collect()
+}
+
+fn validar_identificador_salida(
+    identificador: &str,
+    confirmar_identificador: &str,
+) -> Result<String, AppError> {
+    let limpio = requerido(
+        identificador,
+        "identificador",
+        "La placa o ID es obligatoria.",
     )?;
-    if normalizar_placa(&confirmacion) != placa_normalizada {
+    let confirmacion = requerido(
+        confirmar_identificador,
+        "confirmar_identificador",
+        "La confirmación de la placa o ID es obligatoria.",
+    )?;
+    let normalizado = normalizar_identificador_salida(&limpio);
+    if normalizado.is_empty()
+        || normalizar_identificador_salida(&confirmacion) != normalizado
+    {
         return Err(AppError::nuevo(
             "PLACAS_NO_COINCIDEN",
             MENSAJE_PLACAS_NO_COINCIDEN,
         ));
     }
-    Ok(placa_normalizada)
+    Ok(normalizado)
 }
 
-/// RF-04 / RF-05: valida las dos placas, busca ingresos abiertos y calcula el valor.
+/// RF-04 / RF-05: valida placa o ID, busca ingresos abiertos y calcula el valor.
 /// Si hay varios ingresos abiertos y no se indicó `ingreso_id`, devuelve la lista
 /// para que el usuario seleccione con cuál se registrará la salida.
 pub fn calcular_salida(
@@ -232,40 +255,71 @@ pub fn calcular_salida(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let actor = cargar_actor(&tx, actor_id)?;
 
-    let placa = validar_placas_salida(&input.placa, &input.confirmar_placa)?;
-    let abiertos = cargar_abiertos_por_placa(&tx, &placa)?;
-    if abiertos.is_empty() {
-        return Err(AppError::nuevo(
-            "SIN_INGRESO_ABIERTO",
-            MENSAJE_SIN_INGRESO_ABIERTO,
-        ));
-    }
+    let identificador = validar_identificador_salida(
+        &input.identificador,
+        &input.confirmar_identificador,
+    )?;
 
-    let (seleccionado, seleccion_manual) = if let Some(ingreso_id) = input.ingreso_id.as_deref() {
-        match abiertos.iter().find(|ingreso| ingreso.id == ingreso_id) {
-            Some(ingreso) => (ingreso.clone(), true),
-            None => {
-                return Err(AppError::nuevo(
-                    "INGRESO_NO_ABIERTO",
-                    "El ingreso seleccionado no está abierto para esa placa.",
-                )
-                .con_campo("ingreso_id"));
+    let (seleccionado, seleccion_manual) =
+        if let Some(ingreso) = cargar_abierto_por_codigo(&tx, &identificador)? {
+            if let Some(ingreso_id) = input.ingreso_id.as_deref() {
+                if ingreso.id != ingreso_id {
+                    return Err(AppError::nuevo(
+                        "INGRESO_NO_ABIERTO",
+                        "El ingreso seleccionado no está abierto para esa placa o ID.",
+                    )
+                    .con_campo("ingreso_id"));
+                }
             }
-        }
-    } else if abiertos.len() == 1 {
-        (abiertos[0].clone(), false)
-    } else {
-        tx.commit()?;
-        return Ok(SalidaPreviewRespuesta {
-            requiere_seleccion: true,
-            mensaje: Some(
-                "La placa tiene varios ingresos abiertos. Seleccione el ingreso a cerrar."
-                    .to_string(),
-            ),
-            opciones: abiertos,
-            calculo: None,
-        });
-    };
+            (ingreso, input.ingreso_id.is_some())
+        } else {
+            let placa = validar_placa_opcional(Some(&identificador)).map_err(|_| {
+                AppError::campo(
+                    "IDENTIFICADOR_INVALIDO",
+                    "La placa o ID no es válida.",
+                    "identificador",
+                )
+            })?;
+            let Some(placa) = placa else {
+                return Err(AppError::nuevo(
+                    "SIN_INGRESO_ABIERTO",
+                    MENSAJE_SIN_INGRESO_ABIERTO,
+                ));
+            };
+            let abiertos = cargar_abiertos_por_placa(&tx, &placa)?;
+            if abiertos.is_empty() {
+                return Err(AppError::nuevo(
+                    "SIN_INGRESO_ABIERTO",
+                    MENSAJE_SIN_INGRESO_ABIERTO,
+                ));
+            }
+
+            if let Some(ingreso_id) = input.ingreso_id.as_deref() {
+                match abiertos.iter().find(|ingreso| ingreso.id == ingreso_id) {
+                    Some(ingreso) => (ingreso.clone(), true),
+                    None => {
+                        return Err(AppError::nuevo(
+                            "INGRESO_NO_ABIERTO",
+                            "El ingreso seleccionado no está abierto para esa placa o ID.",
+                        )
+                        .con_campo("ingreso_id"));
+                    }
+                }
+            } else if abiertos.len() == 1 {
+                (abiertos[0].clone(), false)
+            } else {
+                tx.commit()?;
+                return Ok(SalidaPreviewRespuesta {
+                    requiere_seleccion: true,
+                    mensaje: Some(
+                        "La placa tiene varios ingresos abiertos. Seleccione el ingreso a cerrar."
+                            .to_string(),
+                    ),
+                    opciones: abiertos,
+                    calculo: None,
+                });
+            }
+        };
 
     let ahora = reloj.ahora();
     let ahora_bd = formatear_bd(ahora);
@@ -290,10 +344,10 @@ pub fn calcular_salida(
         &ahora_bd,
         AccionLog::SeleccionIngresoACerrar,
         format!(
-            "Ingreso {} seleccionado para salida ({}): placa {}, tipo {}, parqueadero {}, ingreso {}.",
+            "Ingreso {} seleccionado para salida ({}): {}, tipo {}, parqueadero {}, ingreso {}.",
             seleccionado.codigo,
             if seleccion_manual { "selección manual" } else { "selección automática" },
-            seleccionado.placa,
+            identidad_vehiculo(seleccionado.placa.as_deref(), &seleccionado.codigo),
             seleccionado.tipo_vehiculo.as_str(),
             seleccionado.parqueadero.as_str(),
             seleccionado.ingreso_en
@@ -419,8 +473,9 @@ pub fn confirmar_pago_y_salida(
             &ahora_bd,
             AccionLog::PagoNoRecibido,
             format!(
-                "Ingreso {} (placa {}): el usuario indicó que no recibió el pago; no se registró la salida.",
-                ingreso.codigo, ingreso.placa
+                "Ingreso {} ({}): el usuario indicó que no recibió el pago; no se registró la salida.",
+                ingreso.codigo,
+                identidad_vehiculo(ingreso.placa.as_deref(), &ingreso.codigo)
             ),
         )?;
         tx.commit()?;
@@ -505,16 +560,17 @@ pub fn confirmar_pago_y_salida(
         " Factura electrónica: NO.".to_string()
     };
 
+    let identidad = identidad_vehiculo(ingreso.placa.as_deref(), &ingreso.codigo);
     let detalle_pago = if resultado.total == 0 {
         format!(
-            "Ingreso {} (placa {}): salida sin cobro (permanencia menor a 15 minutos o tarifa $0). Tipo de pago: {}.{}",
-            ingreso.codigo, ingreso.placa, tipo_pago.as_str(), factura_log
+            "Ingreso {} ({}): salida sin cobro (permanencia menor a 15 minutos o tarifa $0). Tipo de pago: {}.{}",
+            ingreso.codigo, identidad, tipo_pago.as_str(), factura_log
         )
     } else {
         format!(
-            "Ingreso {} (placa {}): pago confirmado por {} ({}).{}",
+            "Ingreso {} ({}): pago confirmado por {} ({}).{}",
             ingreso.codigo,
-            ingreso.placa,
+            identidad,
             crate::tiempo::formatear_pesos(resultado.total),
             tipo_pago.as_str(),
             factura_log
@@ -558,7 +614,7 @@ pub fn confirmar_pago_y_salida(
     let contenido = construir_tiquete_salida(&DatosTiqueteSalida {
         codigo_ingreso: &ingreso.codigo,
         codigo_salida: &salida_codigo,
-        placa: &ingreso.placa,
+        placa: ingreso.placa.as_deref(),
         tipo_vehiculo: ingreso.tipo_vehiculo,
         parqueadero: ingreso.parqueadero,
         ingreso_en: &ingreso.ingreso_en,
@@ -594,10 +650,10 @@ pub fn confirmar_pago_y_salida(
         &ahora_bd,
         AccionLog::SalidaRegistrada,
         format!(
-            "Salida {} registrada para ingreso {}: placa {}, tipo {}, parqueadero {}, permanencia {} ({}), horas cobradas {}, total {}, tipo de pago {}, tiquete {}.{}",
+            "Salida {} registrada para ingreso {}: {}, tipo {}, parqueadero {}, permanencia {} ({}), horas cobradas {}, total {}, tipo de pago {}, tiquete {}.{}",
             salida_codigo,
             ingreso.codigo,
-            ingreso.placa,
+            identidad,
             ingreso.tipo_vehiculo.as_str(),
             ingreso.parqueadero.as_str(),
             permanencia_texto,

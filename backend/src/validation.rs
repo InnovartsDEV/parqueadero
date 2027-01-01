@@ -33,6 +33,51 @@ pub fn validar_placa(valor: &str) -> Result<String, AppError> {
     Ok(placa)
 }
 
+/// La placa es opcional: vacía o ausente se guarda como None.
+pub fn validar_placa_opcional(valor: Option<&str>) -> Result<Option<String>, AppError> {
+    match valor.map(str::trim).filter(|texto| !texto.is_empty()) {
+        Some(texto) => validar_placa(texto).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Texto de identidad para logs: placa si existe, ID si no.
+pub fn identidad_vehiculo(placa: Option<&str>, codigo: &str) -> String {
+    match placa.map(str::trim).filter(|texto| !texto.is_empty()) {
+        Some(placa) => format!("placa {placa} (ID {codigo})"),
+        None => format!("ID {codigo}"),
+    }
+}
+
+/// Normaliza un ID o código de ingreso: recorta y pasa a mayúsculas.
+pub fn normalizar_codigo_ingreso(valor: &str) -> String {
+    valor
+        .trim()
+        .chars()
+        .flat_map(|c| c.to_uppercase())
+        .collect()
+}
+
+/// Valida un ID o código personalizado de ingreso.
+pub fn validar_codigo_ingreso(valor: &str) -> Result<String, AppError> {
+    let _ = requerido(valor, "codigo", "El ID o código es obligatorio.")?;
+    let codigo = normalizar_codigo_ingreso(valor);
+    let longitud = codigo.chars().count();
+    let valido = (1..=30).contains(&longitud)
+        && codigo
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-' || c == '_')
+        && !codigo.starts_with("SAL-");
+    if !valido {
+        return Err(AppError::campo(
+            "CODIGO_INVALIDO",
+            "El ID o código debe tener entre 1 y 30 caracteres (A-Z, 0-9, - o _), sin espacios ni el prefijo SAL-.",
+            "codigo",
+        ));
+    }
+    Ok(codigo)
+}
+
 /// Tipos de documento aceptados (identificación local e internacional).
 pub const TIPOS_DOCUMENTO: &[(&str, &str)] = &[
     ("CC", "Cédula de ciudadanía"),

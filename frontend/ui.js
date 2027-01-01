@@ -328,6 +328,11 @@
     const fechaHora = esSalida ? datos.salida_en : datos.ingreso_en;
     const codigo = (tiquete && tiquete.codigo) || datos.codigo || '';
     const placa = String(datos.placa || '').toUpperCase();
+    const codigoIngreso = esSalida
+      ? String(datos.codigo_ingreso || '')
+      : String(datos.codigo || codigo || '');
+    const identificacion = placa || codigoIngreso;
+    const identificacionLabel = placa ? 'IDENTIFICACION: PLACA' : 'IDENTIFICACION: ID';
     const parque = datos.parqueadero || 'A';
     const tipoVehiculo = datos.tipo_vehiculo === 'MOTO' ? 'Motocicleta' : 'Automóvil';
     const tarifas = RECEIPT_RATES[parque] || RECEIPT_RATES.A;
@@ -339,6 +344,7 @@
     const salidaExtra = esSalida
       ? `<div class="rs-rule"></div>
         <div class="rs-row"><span class="rs-strong">SALIDA DE VEHICULO</span></div>
+        ${codigoIngreso ? `<div class="rs-row"><span>ID INGRESO:</span><span>${escapeHtml(codigoIngreso)}</span></div>` : ''}
         <div class="rs-row"><span>FECHA INGRESO:</span><span>${escapeHtml(fmtReceiptDate(datos.ingreso_en))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(datos.ingreso_en))}</span></div>
         <div class="rs-row"><span>FECHA SALIDA:</span><span>${escapeHtml(fmtReceiptDate(datos.salida_en))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(datos.salida_en))}</span></div>
         <div class="rs-row"><span>PERMANENCIA:</span><span>${escapeHtml(datos.permanencia_texto || '')}</span></div>
@@ -362,7 +368,7 @@
       <div class="rs-rule"></div>
       <div class="rs-title">${esSalida ? 'SALIDA DE VEHICULO' : 'ENTRADA DE VEHICULO'}</div>
       <div class="rs-row rs-row--fecha"><span>FECHA:</span><span>${escapeHtml(fmtReceiptDate(fechaHora))}</span><span>HORA:</span><span>${escapeHtml(fmtReceiptTime(fechaHora))}</span></div>
-      <div class="rs-row rs-row--plate"><span>IDENTIFICACION: PLACA</span><strong>${escapeHtml(placa)}</strong></div>
+      <div class="rs-row rs-row--plate"><span>${identificacionLabel}</span><strong>${escapeHtml(identificacion)}</strong></div>
       <div class="rs-row"><span>ESTADO: ${esSalida ? 'SALIDA' : 'INGRESO'}</span></div>
       <div class="rs-row"><span>TIPO: ${escapeHtml(tipoVehiculo)}</span></div>
       <div class="rs-rule rs-rule--double"></div>
@@ -415,6 +421,22 @@
   function displayPlate(plate) {
     const clean = String(plate || '');
     return clean.length === 6 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : (clean || '—');
+  }
+
+  function displayVehicleIdentity(placa, codigo) {
+    const clean = String(placa || '').trim();
+    if (clean) return displayPlate(clean);
+    const code = String(codigo || '').trim();
+    return code || '—';
+  }
+
+  function vehicleIdentityLabel(placa, codigo) {
+    const identity = displayVehicleIdentity(placa, codigo);
+    const code = String(codigo || '').trim();
+    if (String(placa || '').trim() && code && code !== identity) {
+      return `${identity} · ${code}`;
+    }
+    return identity;
   }
 
   function tipoLabel(tipo) {
@@ -767,7 +789,7 @@
       });
       openTicket(response.tiquete, {
         title: 'Tiquete de entrada',
-        meta: `${displayPlate(response.ingreso.placa)} · Parqueadero ${response.ingreso.parqueadero} · ${response.ingreso.codigo}`,
+        meta: `${displayVehicleIdentity(response.ingreso.placa, response.ingreso.codigo)} · Parqueadero ${response.ingreso.parqueadero} · ${response.ingreso.codigo}`,
         allowMark: true,
         tipo: 'INGRESO',
         datos: response.ingreso,
@@ -792,7 +814,7 @@
       if (response && response.tiquete && response.salida) {
         openTicket(response.tiquete, {
           title: 'Tiquete de salida',
-          meta: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`,
+          meta: `${displayVehicleIdentity(response.salida.placa, response.salida.codigo_ingreso)} · ${response.salida.codigo}`,
           allowMark: true,
           tipo: 'SALIDA',
           datos: response.salida,
@@ -927,7 +949,9 @@
     const currentPlate = $('#mistakeCurrentPlate');
     const currentType = $('#mistakeCurrentType');
     const currentParking = $('#mistakeCurrentParking');
-    if (currentPlate) currentPlate.textContent = target.placa ? displayPlate(target.placa) : '—';
+    if (currentPlate) currentPlate.textContent = target.placa
+      ? displayPlate(target.placa)
+      : (target.codigo || displayVehicleIdentity(null, target.codigo));
     if (currentType) currentType.textContent = tipoLabel(target.tipo_vehiculo);
     if (currentParking) currentParking.textContent = target.parqueadero ? `Parqueadero ${target.parqueadero}` : '—';
     updateMistakeMode();
@@ -980,12 +1004,17 @@
       const correctionInput = {};
       if (correction === 'PLACA') {
         const nuevo = normalizePlate($('#mistakeNewPlate') ? $('#mistakeNewPlate').value : '');
-        if (nuevo.length < 5) {
+        if (nuevo && nuevo.length < 5) {
           if (plateInput) {
             plateInput.setAttribute('aria-invalid', 'true');
             plateInput.focus();
           }
-          showToast('Ingresa una placa válida de 5 a 8 caracteres.', 'error');
+          showToast('Ingresa una placa válida de 5 a 8 caracteres o déjala vacía.', 'error');
+          return;
+        }
+        if (!nuevo && !String(target.placa || '').trim()) {
+          showToast('La entrada no tiene placa para quitar.', 'warning');
+          if (plateInput) plateInput.focus();
           return;
         }
         if (nuevo === String(target.placa || '').toUpperCase()) {
@@ -1793,7 +1822,7 @@
     syncPlateCheck();
   }
 
-  const ENTRY_IMPORT_HEADERS = ['Tipo de vehiculo', 'Placa', 'Parque', 'Hora de entrada'];
+  const ENTRY_IMPORT_HEADERS = ['ID o código', 'Tipo de vehiculo', 'Placa', 'Parque', 'Hora de entrada'];
 
   function normalizeImportText(value) {
     return String(value == null ? '' : value)
@@ -1909,6 +1938,28 @@
       .slice(0, 8);
   }
 
+  function normalizeImportCode(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return Number.isInteger(value) ? String(value) : String(value);
+    }
+    return String(value == null ? '' : value)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toUpperCase();
+  }
+
+  function isValidImportCode(codigo) {
+    return /^[A-Z0-9_-]{1,30}$/.test(codigo) && !codigo.startsWith('SAL-');
+  }
+
+  function normalizeExitIdentifier(value) {
+    return String(value || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 30);
+  }
+
   function normalizeImportPark(value) {
     const text = String(value == null ? '' : value)
       .trim()
@@ -1917,23 +1968,29 @@
     return text === 'A' || text === 'B' ? text : '';
   }
 
-  function parseEntryImportRows(rows, placasRegistradas = new Set()) {
+  function parseEntryImportRows(rows, { placasRegistradas = new Set(), codigosRegistrados = new Set() } = {}) {
     const errors = [];
     const entries = [];
     const skipped = [];
     const seenPlates = new Set();
+    const seenCodes = new Set();
     if (!Array.isArray(rows) || !rows.length) {
       return { entries, errors: ['El archivo está vacío.'], skipped };
     }
     const header = (rows[0] || []).map(normalizeImportText);
     const findColumn = (names) => header.findIndex((item) => names.includes(item));
+    const colCodigo = findColumn(['id o codigo', 'id', 'codigo', 'codigo ingreso']);
     const colTipo = findColumn(['tipo de vehiculo', 'tipo vehiculo', 'tipo']);
     const colPlaca = findColumn(['placa']);
     const colParque = findColumn(['parque', 'parqueadero']);
     const colHora = findColumn(['hora de entrada', 'hora entrada', 'hora']);
 
-    if (colTipo < 0 || colPlaca < 0 || colParque < 0 || colHora < 0) {
-      errors.push('El archivo debe tener las columnas: Tipo de vehiculo, Placa, Parque y Hora de entrada.');
+    if (colCodigo !== 0) {
+      errors.push('La primera columna debe ser ID o código.');
+      return { entries, errors, skipped };
+    }
+    if (colTipo < 0 || colParque < 0 || colHora < 0) {
+      errors.push('El archivo debe tener las columnas: ID o código (primera), Tipo de vehiculo, Parque y Hora de entrada. La Placa es opcional.');
       return { entries, errors, skipped };
     }
 
@@ -1941,26 +1998,45 @@
       const row = rows[index] || [];
       if (!row.some((cell) => cell !== '' && cell != null)) continue;
       const rowNumber = index + 1;
-      const placa = normalizeImportPlate(row[colPlaca]);
-      const placaRef = placa || '(vacía)';
-      const prefix = `Fila ${rowNumber} - Placa ${placaRef}`;
+      const codigo = normalizeImportCode(row[colCodigo]);
+      const placa = colPlaca >= 0 ? normalizeImportPlate(row[colPlaca]) : '';
+      const codigoRef = codigo || '(vacío)';
+      const prefix = `Fila ${rowNumber} - ID ${codigoRef}${placa ? ` - Placa ${placa}` : ''}`;
 
       const tipo = normalizeImportVehicleType(row[colTipo]);
       if (!tipo) {
         errors.push(`${prefix}: tipo de vehículo inválido (usa VEHICULO o MOTO).`);
       }
 
-      let placaValida = placa.length >= 5 && placa.length <= 8;
-      if (!placaValida) {
-        errors.push(`${prefix}: la placa no es válida.`);
-      } else if (seenPlates.has(placa)) {
-        placaValida = false;
-        skipped.push(`${prefix}: placa repetida en el archivo (duplicado, no se importa).`);
-      } else if (placasRegistradas.has(placa)) {
-        placaValida = false;
-        skipped.push(`${prefix}: la placa ya está registrada (duplicado, no se importa).`);
+      let codigoValido = codigo.length > 0 && isValidImportCode(codigo);
+      if (!codigo.length) {
+        errors.push(`${prefix}: el ID o código es obligatorio.`);
+      } else if (!codigoValido) {
+        errors.push(`${prefix}: el ID o código no es válido (1 a 30 caracteres A-Z, 0-9, - o _, sin prefijo SAL-).`);
+      } else if (seenCodes.has(codigo)) {
+        codigoValido = false;
+        skipped.push(`${prefix}: ID repetido en el archivo (duplicado, no se importa).`);
+      } else if (codigosRegistrados.has(codigo)) {
+        codigoValido = false;
+        skipped.push(`${prefix}: el ID ya está registrado (duplicado, no se importa).`);
       } else {
-        seenPlates.add(placa);
+        seenCodes.add(codigo);
+      }
+
+      let placaValida = true;
+      if (placa) {
+        if (placa.length < 5 || placa.length > 8) {
+          placaValida = false;
+          errors.push(`${prefix}: la placa no es válida.`);
+        } else if (seenPlates.has(placa)) {
+          placaValida = false;
+          skipped.push(`${prefix}: placa repetida en el archivo (duplicado, no se importa).`);
+        } else if (placasRegistradas.has(placa)) {
+          placaValida = false;
+          skipped.push(`${prefix}: la placa ya está registrada (duplicado, no se importa).`);
+        } else {
+          seenPlates.add(placa);
+        }
       }
 
       const parqueadero = normalizeImportPark(row[colParque]);
@@ -1977,10 +2053,11 @@
         errors.push(`${prefix}: la hora de entrada no puede ser futura.`);
       }
 
-      if (tipo && placaValida && parqueadero && ingreso && !ingresoFuturo) {
+      if (tipo && codigoValido && placaValida && parqueadero && ingreso && !ingresoFuturo) {
         entries.push({
           rowNumber,
-          placa,
+          codigo,
+          placa: placa || null,
           tipo_vehiculo: tipo,
           parqueadero,
           ingreso_en: toBackendDateTime(ingreso)
@@ -2015,27 +2092,29 @@
       const workbook = XLSX.utils.book_new();
       const data = XLSX.utils.aoa_to_sheet([
         ENTRY_IMPORT_HEADERS,
-        ['VEHICULO', 'ABC123', 'A', '30/12/2026:06:15:00'],
-        ['MOTO', 'XYZ789', 'B', '30/12/2026:07:30:00'],
-        ['VEHICULO', 'QWE456', 'A', '30/12/2026:08:45:00']
+        ['ID-001', 'VEHICULO', 'ABC123', 'A', '30/12/2026:06:15:00'],
+        ['ID-002', 'MOTO', '', 'B', '30/12/2026:07:30:00'],
+        ['ID-003', 'VEHICULO', 'QWE456', 'A', '30/12/2026:08:45:00']
       ]);
-      data['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 22 }];
+      data['!cols'] = [{ wch: 18 }, { wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 22 }];
       XLSX.utils.book_append_sheet(workbook, data, 'Datos');
 
       const help = XLSX.utils.aoa_to_sheet([
         ['Instrucciones'],
         ['1. Escribe una fila por vehículo en la hoja Datos.'],
-        ['2. Tipo de vehiculo: VEHICULO o MOTO.'],
-        ['3. Placa: sin espacios (ejemplo: ABC123).'],
-        ['4. Parque: A o B.'],
-        ['5. Hora de entrada: DD/MM/YYYY:HH:MM:SS (también DD/MM/YY). Ejemplo: 30/12/2026:06:07:29.'],
+        ['2. ID o código (primera columna): obligatorio y único en todo el sistema.'],
+        ['3. Formato del ID: 1 a 30 caracteres A-Z, 0-9, guion o guion bajo; no empezar por SAL-. Usa formato texto si tiene ceros a la izquierda.'],
+        ['4. Tipo de vehiculo: VEHICULO o MOTO.'],
+        ['5. Placa: opcional; si la escribes, sin espacios (ejemplo: ABC123).'],
+        ['6. Parque: A o B.'],
+        ['7. Hora de entrada: DD/MM/YYYY:HH:MM:SS (también DD/MM/YY). Ejemplo: 30/12/2026:06:07:29.'],
         ['Ejemplo:'],
         ENTRY_IMPORT_HEADERS,
-        ['VEHICULO', 'ABC123', 'A', '30/12/2026:06:15:00'],
-        ['MOTO', 'XYZ789', 'B', '30/12/2026:07:30:00'],
-        ['VEHICULO', 'QWE456', 'A', '30/12/2026:08:45:00']
+        ['ID-001', 'VEHICULO', 'ABC123', 'A', '30/12/2026:06:15:00'],
+        ['ID-002', 'MOTO', '', 'B', '30/12/2026:07:30:00'],
+        ['ID-003', 'VEHICULO', 'QWE456', 'A', '30/12/2026:08:45:00']
       ]);
-      help['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 22 }];
+      help['!cols'] = [{ wch: 90 }];
       XLSX.utils.book_append_sheet(workbook, help, 'Instrucciones');
 
       const bytes = new Uint8Array(XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }));
@@ -2074,18 +2153,23 @@
       const sheetName = workbook.SheetNames.includes('Datos') ? 'Datos' : workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
-      setEntryImportStatus('Validando placas...');
+      setEntryImportStatus('Validando IDs y placas...');
       const vehiclesReport = await call('generar_reporte_vehiculos', {
         actor_id: state.actor.id,
         filtros: {}
       });
+      const codigosRegistrados = new Set(
+        (vehiclesReport.vehiculos || [])
+          .map((item) => normalizeImportCode(item.codigo_ingreso))
+          .filter(Boolean)
+      );
       const placasRegistradas = new Set(
         (vehiclesReport.vehiculos || [])
           .filter((item) => item.estado === 'EN_PATIO' || !item.salida_en)
           .map((item) => normalizeImportPlate(item.placa))
           .filter(Boolean)
       );
-      const { entries, errors, skipped } = parseEntryImportRows(rows, placasRegistradas);
+      const { entries, errors, skipped } = parseEntryImportRows(rows, { placasRegistradas, codigosRegistrados });
       if (errors.length) {
         const shown = errors.slice(0, 10).join('\n');
         const extra = errors.length > 10 ? `\n... y ${errors.length - 10} errores más` : '';
@@ -2114,6 +2198,7 @@
           await call('registrar_ingreso', {
             actor_id: state.actor.id,
             input: {
+              codigo: entry.codigo,
               placa: entry.placa,
               tipo_vehiculo: entry.tipo_vehiculo,
               parqueadero: entry.parqueadero,
@@ -2122,7 +2207,8 @@
           });
           imported += 1;
         } catch (error) {
-          importErrors.push(`Fila ${entry.rowNumber} - Placa ${entry.placa}: ${errorMessage(error)}`);
+          const platePart = entry.placa ? ` - Placa ${entry.placa}` : '';
+          importErrors.push(`Fila ${entry.rowNumber} - ID ${entry.codigo}${platePart}: ${errorMessage(error)}`);
         }
       }
 
@@ -2204,15 +2290,16 @@
         const ingreso = response.ingreso;
         openTicket(response.tiquete, {
           title: 'Tiquete de ingreso',
-          meta: `${displayPlate(ingreso.placa)} · Parqueadero ${ingreso.parqueadero} · ${ingreso.codigo}`,
+          meta: `${displayVehicleIdentity(ingreso.placa, ingreso.codigo)} · Parqueadero ${ingreso.parqueadero} · ${ingreso.codigo}`,
           allowMark: true,
           tipo: 'INGRESO',
           datos: ingreso,
           mistakeTarget: {
             kind: 'INGRESO',
             id: ingreso.id,
-            label: `${displayPlate(ingreso.placa)} · ${ingreso.codigo}`,
-            placa: ingreso.placa,
+            label: vehicleIdentityLabel(ingreso.placa, ingreso.codigo),
+            codigo: ingreso.codigo,
+            placa: ingreso.placa || '',
             tipo_vehiculo: ingreso.tipo_vehiculo,
             parqueadero: ingreso.parqueadero
           }
@@ -2286,13 +2373,16 @@
     }
     list.innerHTML = visibles.map((vehiculo) => {
       const elapsed = Math.max(0, Math.floor((Date.now() - (parseBd(vehiculo.ingreso_en)?.getTime() || Date.now())) / 1000));
+      const identidad = displayVehicleIdentity(vehiculo.placa, vehiculo.codigo_ingreso);
+      const identificador = String(vehiculo.placa || vehiculo.codigo_ingreso || '');
+      const mistakeLabel = vehicleIdentityLabel(vehiculo.placa, vehiculo.codigo_ingreso);
       return `
         <div class="patio-item">
-          <a class="stay-ticket" href="#/salida" data-patio-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-placa="${escapeHtml(vehiculo.placa)}" aria-label="Cobrar salida de ${escapeHtml(displayPlate(vehiculo.placa))}, ${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))}">
+          <a class="stay-ticket" href="#/salida" data-patio-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-identificador="${escapeHtml(identificador)}" data-placa="${escapeHtml(vehiculo.placa || '')}" aria-label="Cobrar salida de ${escapeHtml(identidad)}, ${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))}">
             <span class="stay-ticket__icon"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(vehiculo.tipo_vehiculo)}"></use></svg></span>
             <span class="stay-ticket__main">
               <span class="stay-ticket__top">
-                <strong class="plate">${escapeHtml(displayPlate(vehiculo.placa))}</strong>
+                <strong class="plate">${escapeHtml(identidad)}</strong>
                 <span class="stay-ticket__type">${escapeHtml(tipoLabel(vehiculo.tipo_vehiculo))} · Parqueadero ${escapeHtml(vehiculo.parqueadero)}</span>
               </span>
               <span class="stay-ticket__meta">
@@ -2307,7 +2397,7 @@
           </a>
           <div class="patio-actions">
             <button type="button" class="btn btn--outline btn--sm patio-reprint" data-reprint-ingreso="${escapeHtml(vehiculo.ingreso_id)}">Reimprimir tiquete</button>
-            <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(displayPlate(vehiculo.placa))} · ${escapeHtml(vehiculo.codigo_ingreso)}" data-mistake-placa="${escapeHtml(vehiculo.placa)}" data-mistake-tipo="${escapeHtml(vehiculo.tipo_vehiculo)}" data-mistake-parqueadero="${escapeHtml(vehiculo.parqueadero)}">Marcar como equivocada</button>
+            <button type="button" class="btn btn--quiet btn--sm patio-mistake" data-mistake-ingreso="${escapeHtml(vehiculo.ingreso_id)}" data-mistake-label="${escapeHtml(mistakeLabel)}" data-mistake-codigo="${escapeHtml(vehiculo.codigo_ingreso)}" data-mistake-placa="${escapeHtml(vehiculo.placa || '')}" data-mistake-tipo="${escapeHtml(vehiculo.tipo_vehiculo)}" data-mistake-parqueadero="${escapeHtml(vehiculo.parqueadero)}">Marcar como equivocada</button>
           </div>
         </div>`;
     }).join('');
@@ -2352,6 +2442,7 @@
             kind: 'INGRESO',
             id: mistakeButton.dataset.mistakeIngreso,
             label: mistakeButton.dataset.mistakeLabel || '',
+            codigo: mistakeButton.dataset.mistakeCodigo || '',
             placa: mistakeButton.dataset.mistakePlaca || '',
             tipo_vehiculo: mistakeButton.dataset.mistakeTipo || 'VEHICULO',
             parqueadero: mistakeButton.dataset.mistakeParqueadero || 'A'
@@ -2362,7 +2453,7 @@
         if (!ticket) return;
         state.pendingExit = {
           ingreso_id: ticket.dataset.patioIngreso,
-          placa: ticket.dataset.placa
+          identificador: ticket.dataset.identificador
         };
       });
     }
@@ -2458,10 +2549,10 @@
       return;
     }
     container.innerHTML = `
-      <p class="field__hint">${escapeHtml(mensaje || 'La placa tiene varios ingresos abiertos. Elige uno:')}</p>
+      <p class="field__hint">${escapeHtml(mensaje || 'La placa o ID tiene varios ingresos abiertos. Elige uno:')}</p>
       ${opciones.map((opcion) => `
-        <button type="button" class="btn btn--outline btn--block option-item" data-option-id="${escapeHtml(opcion.id)}" data-option-placa="${escapeHtml(opcion.placa)}">
-          <span><strong>${escapeHtml(displayPlate(opcion.placa))}</strong> · Parqueadero ${escapeHtml(opcion.parqueadero)} · ${escapeHtml(tipoLabel(opcion.tipo_vehiculo))}</span>
+        <button type="button" class="btn btn--outline btn--block option-item" data-option-id="${escapeHtml(opcion.id)}" data-option-identificador="${escapeHtml(opcion.placa || opcion.codigo)}">
+          <span><strong>${escapeHtml(displayVehicleIdentity(opcion.placa, opcion.codigo))}</strong> · Parqueadero ${escapeHtml(opcion.parqueadero)} · ${escapeHtml(tipoLabel(opcion.tipo_vehiculo))}</span>
           <small>${escapeHtml(opcion.codigo)} · Entró ${escapeHtml(fmtTime(opcion.ingreso_en))}</small>
         </button>`).join('')}`;
     container.hidden = false;
@@ -2479,7 +2570,7 @@
       codeNode.hidden = false;
     }
 
-    $('#exitPlateLabel').textContent = displayPlate(calculo.ingreso.placa);
+    $('#exitPlateLabel').textContent = displayVehicleIdentity(calculo.ingreso.placa, calculo.ingreso.codigo);
     $('#exitTypeTag').innerHTML = `<svg class="ico" aria-hidden="true"><use href="${tipoIcon(calculo.ingreso.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(calculo.ingreso.tipo_vehiculo))}`;
     $('#exitEntryTime').textContent = fmtTime(calculo.ingreso.ingreso_en);
     $('#exitOutTime').textContent = fmtTime(calculo.salida_en);
@@ -2588,13 +2679,13 @@
     }
     const plateInput = $('#exitPlate');
     const confirmInput = $('#exitPlateConfirm');
-    const placa = normalizePlate(plateInput.value);
-    const confirmar = normalizePlate(confirmInput.value);
-    plateInput.value = placa;
+    const identificador = normalizeExitIdentifier(plateInput.value);
+    const confirmar = normalizeExitIdentifier(confirmInput.value);
+    plateInput.value = identificador;
     confirmInput.value = confirmar;
 
-    if (placa.length < 5 || placa !== confirmar) {
-      setExitMessage('Escribe la placa dos veces; deben coincidir y tener entre 5 y 8 caracteres.', 'error');
+    if (!identificador || identificador !== confirmar) {
+      setExitMessage('Escribe la placa o ID dos veces; deben coincidir.', 'error');
       return;
     }
 
@@ -2602,7 +2693,11 @@
     try {
       const response = await call('calcular_salida', {
         actor_id: state.actor.id,
-        input: { placa, confirmar_placa: confirmar, ingreso_id: ingresoId }
+        input: {
+          identificador,
+          confirmar_identificador: confirmar,
+          ingreso_id: ingresoId
+        }
       });
       handlePreview(response);
     } catch (error) {
@@ -2693,14 +2788,14 @@
       if (response.tiquete) {
         openTicket(response.tiquete, {
           title: 'Tiquete de salida',
-          meta: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`,
+          meta: `${displayVehicleIdentity(response.salida.placa, response.salida.codigo_ingreso)} · ${response.salida.codigo}`,
           allowMark: true,
           tipo: 'SALIDA',
           datos: response.salida,
           mistakeTarget: {
             kind: 'SALIDA',
             id: response.salida.id,
-            label: `${displayPlate(response.salida.placa)} · ${response.salida.codigo}`
+            label: vehicleIdentityLabel(response.salida.placa, response.salida.codigo_ingreso)
           }
         });
       }
@@ -2728,17 +2823,17 @@
       searchBlock.addEventListener('click', (event) => {
         const option = event.target.closest('[data-option-id]');
         if (!option) return;
-        $('#exitPlate').value = option.dataset.optionPlaca;
-        $('#exitPlateConfirm').value = option.dataset.optionPlaca;
+        $('#exitPlate').value = option.dataset.optionIdentificador;
+        $('#exitPlateConfirm').value = option.dataset.optionIdentificador;
         calculateExit(option.dataset.optionId);
       });
     }
 
     function scheduleAutoCalculate() {
       window.clearTimeout(autoTimer);
-      const plate = normalizePlate($('#exitPlate').value);
-      const confirm = normalizePlate($('#exitPlateConfirm').value);
-      if (plate.length >= 5 && plate === confirm) {
+      const identificador = normalizeExitIdentifier($('#exitPlate').value);
+      const confirm = normalizeExitIdentifier($('#exitPlateConfirm').value);
+      if (identificador && identificador === confirm) {
         autoTimer = window.setTimeout(() => calculateExit(null), 450);
       } else if (state.preview) {
         clearPreview();
@@ -2748,7 +2843,7 @@
 
     $$('#exitPlate, #exitPlateConfirm').forEach((input) => {
       input.addEventListener('input', () => {
-        const clean = normalizePlate(input.value);
+        const clean = normalizeExitIdentifier(input.value);
         if (input.value !== clean) input.value = clean;
         scheduleAutoCalculate();
       });
@@ -2831,8 +2926,11 @@
       `      NIT: ${RECEIPT_BUSINESS.nit}`,
       '         TIQUETE DE SALIDA',
       line,
+      `Código de ingreso: ${salida.codigo_ingreso || '-'}`,
       `Código de salida / tiquete: ${salida.codigo_salida}`,
-      `Placa: ${salida.placa}`,
+      ...(String(salida.placa || '').trim()
+        ? [`Placa: ${salida.placa}`]
+        : [`ID: ${salida.codigo_ingreso || '-'}`]),
       `Tipo de vehículo: ${salida.tipo_vehiculo}`,
       `Parqueadero: ${salida.parqueadero}`,
       `Fecha y hora de ingreso: ${fmtTicketDate(salida.ingreso_en)}`,
@@ -2862,7 +2960,14 @@
     const query = state.historyQuery.trim().toUpperCase();
     return report.salidas.filter((salida) => {
       if (state.historyTipo && salida.tipo_vehiculo !== state.historyTipo) return false;
-      if (query && !String(salida.placa).toUpperCase().includes(query)) return false;
+      if (query) {
+        const haystack = [
+          salida.placa || '',
+          salida.codigo_ingreso || '',
+          salida.codigo_salida || ''
+        ].join(' ').toUpperCase();
+        if (!haystack.includes(query)) return false;
+      }
       return true;
     });
   }
@@ -2892,9 +2997,11 @@
       </span>`;
     }
 
-    bodyNode.innerHTML = rows.map((salida, index) => `
+    bodyNode.innerHTML = rows.map((salida, index) => {
+      const identidad = displayVehicleIdentity(salida.placa, salida.codigo_ingreso);
+      return `
       <tr class="history-row">
-        <td><div class="plate-cell"><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong><small class="plate-code">${escapeHtml(salida.codigo_salida || '')}</small></div></td>
+        <td><div class="plate-cell"><strong class="plate plate--sm">${escapeHtml(identidad)}</strong><small class="plate-code">${escapeHtml(salida.codigo_salida || '')}</small></div></td>
         <td><span class="vehicle-cell"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span></td>
         <td><span class="time-cell">${escapeHtml(salida.parqueadero)}</span></td>
         <td><span class="time-cell">${escapeHtml(tipoPagoLabel(salida.tipo_pago))}</span></td>
@@ -2907,22 +3014,25 @@
         <td class="num"><span class="value-cell">${escapeHtml(fmtPesos(salida.total))}</span></td>
         <td>
           <div class="rowactions">
-            <button type="button" class="rowaction__btn" data-history-index="${index}" aria-label="Ver comprobante de ${escapeHtml(displayPlate(salida.placa))}" title="Ver comprobante">
+            <button type="button" class="rowaction__btn" data-history-index="${index}" aria-label="Ver comprobante de ${escapeHtml(identidad)}" title="Ver comprobante">
               <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
             </button>
-            <button type="button" class="rowaction__btn" data-history-reprint="${index}" aria-label="Reimprimir tiquete de salida de ${escapeHtml(displayPlate(salida.placa))}" title="Reimprimir tiquete de salida">
+            <button type="button" class="rowaction__btn" data-history-reprint="${index}" aria-label="Reimprimir tiquete de salida de ${escapeHtml(identidad)}" title="Reimprimir tiquete de salida">
               <svg class="ico" aria-hidden="true"><use href="#i-receipt"></use></svg>
             </button>
           </div>
         </td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
 
-    cardsNode.innerHTML = rows.map((salida, index) => `
+    cardsNode.innerHTML = rows.map((salida, index) => {
+      const identidad = displayVehicleIdentity(salida.placa, salida.codigo_ingreso);
+      return `
       <div class="history-card-wrap">
       <button type="button" class="history-card" data-history-index="${index}">
         <span class="history-card__main">
           <span class="history-card__plate-row">
-            <span class="plate-cell"><strong class="plate plate--sm">${escapeHtml(displayPlate(salida.placa))}</strong><small class="plate-code">${escapeHtml(salida.codigo_salida || '')}</small></span>
+            <span class="plate-cell"><strong class="plate plate--sm">${escapeHtml(identidad)}</strong><small class="plate-code">${escapeHtml(salida.codigo_salida || '')}</small></span>
             <span class="history-card__type"><svg class="ico" aria-hidden="true"><use href="${tipoIcon(salida.tipo_vehiculo)}"></use></svg>${escapeHtml(tipoLabel(salida.tipo_vehiculo))}</span>
           </span>
           <span class="history-card__meta">
@@ -2945,7 +3055,8 @@
       <div class="history-card-actions">
         <button type="button" class="btn btn--outline btn--sm" data-history-reprint="${index}">Reimprimir tiquete de salida</button>
       </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     if (foot) foot.innerHTML = `<span>${rows.length} movimiento${rows.length === 1 ? '' : 's'}</span><span>Abre un movimiento para ver su comprobante.</span>`;
     state.lastFiltered = rows;
@@ -3123,14 +3234,15 @@
     function openHistoryReceipt(index) {
       const salida = (state.lastFiltered || [])[Number(index)];
       if (!salida) return;
+      const identidad = displayVehicleIdentity(salida.placa, salida.codigo_ingreso);
       openReadOnlyReceipt(
         'Comprobante de salida',
-        `${displayPlate(salida.placa)} · ${salida.codigo_salida}`,
+        `${identidad} · ${salida.codigo_salida}`,
         buildReceiptText(salida),
         {
           kind: 'SALIDA',
           id: salida.salida_id,
-          label: `${displayPlate(salida.placa)} · ${salida.codigo_salida}`
+          label: vehicleIdentityLabel(salida.placa, salida.codigo_ingreso)
         }
       );
     }
@@ -3395,8 +3507,8 @@
       if (state.pendingExit) {
         const pending = state.pendingExit;
         state.pendingExit = null;
-        $('#exitPlate').value = pending.placa;
-        $('#exitPlateConfirm').value = pending.placa;
+        $('#exitPlate').value = pending.identificador;
+        $('#exitPlateConfirm').value = pending.identificador;
         calculateExit(pending.ingreso_id);
       } else {
         setExitMessage('');

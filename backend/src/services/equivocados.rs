@@ -4,7 +4,9 @@ use crate::error::AppError;
 use crate::ids::nuevo_id;
 use crate::models::{CorregirIngresoInput, MarcarEquivocadoInput};
 use crate::tiempo::{formatear_bd, Reloj};
-use crate::validation::{parse_parqueadero, parse_tipo_vehiculo, validar_placa};
+use crate::validation::{
+    identidad_vehiculo, parse_parqueadero, parse_tipo_vehiculo, validar_placa,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 fn validar_motivo(valor: &str) -> Result<String, AppError> {
@@ -49,7 +51,7 @@ pub fn marcar_ingreso_equivocado(
             |fila| {
                 Ok((
                     fila.get::<_, String>(0)?,
-                    fila.get::<_, String>(1)?,
+                    fila.get::<_, Option<String>>(1)?,
                     fila.get::<_, String>(2)?,
                     fila.get::<_, i64>(3)? != 0,
                     fila.get::<_, i64>(4)? != 0,
@@ -90,7 +92,8 @@ pub fn marcar_ingreso_equivocado(
         &ahora,
         AccionLog::IngresoMarcadoEquivocado,
         format!(
-            "Ingreso {codigo} marcado como equivocado: placa {placa}, parqueadero {parqueadero}, motivo: {motivo}."
+            "Ingreso {codigo} marcado como equivocado: {}, parqueadero {parqueadero}, motivo: {motivo}.",
+            identidad_vehiculo(placa.as_deref(), &codigo)
         ),
     )?;
     tx.commit()?;
@@ -129,7 +132,7 @@ pub fn corregir_ingreso(
             |fila| {
                 Ok((
                     fila.get::<_, String>(0)?,
-                    fila.get::<_, String>(1)?,
+                    fila.get::<_, Option<String>>(1)?,
                     fila.get::<_, String>(2)?,
                     fila.get::<_, String>(3)?,
                     fila.get::<_, i64>(4)? != 0,
@@ -160,13 +163,9 @@ pub fn corregir_ingreso(
         ));
     }
 
-    let nueva_placa = match input
-        .placa
-        .as_deref()
-        .map(str::trim)
-        .filter(|texto| !texto.is_empty())
-    {
-        Some(valor) => validar_placa(valor)?,
+    let nueva_placa = match input.placa.as_deref() {
+        Some(valor) if valor.trim().is_empty() => None,
+        Some(valor) => Some(validar_placa(valor)?),
         None => placa_actual.clone(),
     };
     let nuevo_tipo = match input
@@ -199,22 +198,24 @@ pub fn corregir_ingreso(
     }
 
     if nueva_placa != placa_actual {
-        let abiertos_misma_placa: i64 = tx.query_row(
-            "SELECT COUNT(*)
-             FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
-             WHERE i.placa = ?1 AND i.id <> ?2 AND s.id IS NULL
-               AND NOT EXISTS (
-                 SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
-               )",
-            params![nueva_placa, ingreso_id],
-            |fila| fila.get(0),
-        )?;
-        if abiertos_misma_placa > 0 {
-            return Err(AppError::campo(
-                "PLACA_YA_EN_PATIO",
-                "La placa ya tiene un ingreso abierto en patio.",
-                "placa",
-            ));
+        if let Some(ref placa_nueva) = nueva_placa {
+            let abiertos_misma_placa: i64 = tx.query_row(
+                "SELECT COUNT(*)
+                 FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
+                 WHERE i.placa = ?1 AND i.id <> ?2 AND s.id IS NULL
+                   AND NOT EXISTS (
+                     SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+                   )",
+                params![placa_nueva, ingreso_id],
+                |fila| fila.get(0),
+            )?;
+            if abiertos_misma_placa > 0 {
+                return Err(AppError::campo(
+                    "PLACA_YA_EN_PATIO",
+                    "La placa ya tiene un ingreso abierto en patio.",
+                    "placa",
+                ));
+            }
         }
     }
 
@@ -232,7 +233,9 @@ pub fn corregir_ingreso(
         &ahora,
         AccionLog::IngresoCorregido,
         format!(
-            "Ingreso {codigo} corregido: placa {placa_actual} -> {nueva_placa}, tipo {tipo_actual} -> {nuevo_tipo}, parqueadero {parque_actual} -> {nuevo_parque}, motivo: {motivo}."
+            "Ingreso {codigo} corregido: placa {} -> {}, tipo {tipo_actual} -> {nuevo_tipo}, parqueadero {parque_actual} -> {nuevo_parque}, motivo: {motivo}.",
+            placa_actual.as_deref().unwrap_or("(sin placa)"),
+            nueva_placa.as_deref().unwrap_or("(sin placa)")
         ),
     )?;
     tx.commit()?;
@@ -264,7 +267,7 @@ pub fn marcar_salida_equivocada(
                 Ok((
                     fila.get::<_, String>(0)?,
                     fila.get::<_, String>(1)?,
-                    fila.get::<_, String>(2)?,
+                    fila.get::<_, Option<String>>(2)?,
                     fila.get::<_, String>(3)?,
                     fila.get::<_, i64>(4)? != 0,
                 ))
@@ -298,7 +301,8 @@ pub fn marcar_salida_equivocada(
         &ahora,
         AccionLog::SalidaMarcadaEquivocada,
         format!(
-            "Salida {codigo} marcada como equivocada: placa {placa}, ingreso {codigo_ingreso}, parqueadero {parqueadero}, motivo: {motivo}."
+            "Salida {codigo} marcada como equivocada: {}, ingreso {codigo_ingreso}, parqueadero {parqueadero}, motivo: {motivo}.",
+            identidad_vehiculo(placa.as_deref(), &codigo_ingreso)
         ),
     )?;
     tx.commit()?;

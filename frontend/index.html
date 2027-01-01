@@ -417,15 +417,15 @@
               <div id="exitSearchBlock">
                 <div class="plate-fields">
                   <div class="field">
-                    <label for="exitPlate">Placa</label>
-                    <input class="input input--plate" id="exitPlate" name="exitPlate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123">
+                    <label for="exitPlate">Placa o ID</label>
+                    <input class="input input--plate" id="exitPlate" name="exitPlate" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="ABC 123 o ID">
                   </div>
                   <div class="field">
-                    <label for="exitPlateConfirm">Confirmar placa</label>
-                    <input class="input input--plate" id="exitPlateConfirm" name="exitPlateConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC 123">
+                    <label for="exitPlateConfirm">Confirmar placa o ID</label>
+                    <input class="input input--plate" id="exitPlateConfirm" name="exitPlateConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="ABC 123 o ID">
                   </div>
                 </div>
-                <p class="field__hint" id="exitSearchHint">Escribe la placa dos veces o elige un vehículo en «En patio». La salida se calcula automáticamente.</p>
+                <p class="field__hint" id="exitSearchHint">Escribe la placa o ID dos veces o elige un vehículo en «En patio». La salida se calcula automáticamente.</p>
                 <div class="option-list" id="exitOptions" hidden></div>
               </div>
 
@@ -638,7 +638,7 @@
             <div class="filters">
               <div class="searchbox">
                 <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
-                <input type="search" id="historySearch" placeholder="Buscar placa" aria-label="Buscar movimientos por placa" autocomplete="off" spellcheck="false">
+                <input type="search" id="historySearch" placeholder="Buscar placa o ID" aria-label="Buscar movimientos por placa o ID" autocomplete="off" spellcheck="false">
               </div>
               <div class="filter-chips" id="historyFilters" role="group" aria-label="Filtrar por tipo de vehículo">
                 <button type="button" class="filter-chip is-active" aria-pressed="true" data-tipo-filter="">Todos</button>
@@ -650,10 +650,10 @@
 
           <div class="table-wrap">
             <table class="history-table">
-              <caption class="sr-only">Salidas cobradas hoy: placa, tipo de vehículo, parqueadero, tipo de pago, facturación electrónica, hora de entrada, hora de salida, usuario que registró la entrada, usuario que registró la salida, tiempo, valor y comprobante.</caption>
+              <caption class="sr-only">Salidas cobradas hoy: placa o ID, tipo de vehículo, parqueadero, tipo de pago, facturación electrónica, hora de entrada, hora de salida, usuario que registró la entrada, usuario que registró la salida, tiempo, valor y comprobante.</caption>
               <thead>
                 <tr>
-                  <th scope="col">Placa</th>
+                  <th scope="col">Placa / ID</th>
                   <th scope="col">Vehículo</th>
                   <th scope="col">Parqueadero</th>
                   <th scope="col">Pago</th>
@@ -885,8 +885,8 @@
 
         <div class="field" id="mistakeCorrectionPlate" hidden>
           <label for="mistakeNewPlate">Nueva placa</label>
-          <input class="input input--plate" id="mistakeNewPlate" name="nueva_placa" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC 123">
-          <p class="field__hint">Placa actual: <strong id="mistakeCurrentPlate"></strong></p>
+          <input class="input input--plate" id="mistakeNewPlate" name="nueva_placa" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC 123 o vacío">
+          <p class="field__hint">Placa o ID actual: <strong id="mistakeCurrentPlate"></strong></p>
         </div>
 
         <div class="field" id="mistakeCorrectionType" hidden>

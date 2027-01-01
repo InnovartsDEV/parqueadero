@@ -6,6 +6,7 @@ use crate::models::{
     TiqueteDto, UsuarioRef,
 };
 use crate::tiempo::{formatear_bd, formatear_pesos, formatear_tiquete, Reloj};
+use crate::validation::identidad_vehiculo;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 fn parse_perfil_bd(texto: &str) -> Result<Perfil, AppError> {
@@ -152,16 +153,20 @@ fn responsable(actor: &Actor) -> String {
 
 pub(crate) fn construir_tiquete_ingreso(
     codigo: &str,
-    placa: &str,
+    placa: Option<&str>,
     tipo_vehiculo: TipoVehiculo,
     parqueadero: Parqueadero,
     ingreso_en: &str,
     actor: &Actor,
 ) -> String {
+    let identificacion = match placa.filter(|valor| !valor.trim().is_empty()) {
+        Some(placa) => format!("Placa: {placa}\n"),
+        None => format!("ID: {codigo}\n"),
+    };
     format!(
         "{SEPARADOR}\n      Parqueadero de la marina\n      Cl. 30, Cartagena de Indias, Bolívar\n         TIQUETE DE INGRESO\n{SEPARADOR}\n\
 Código de ingreso / tiquete: {codigo}\n\
-Placa: {placa}\n\
+{identificacion}\
 Tipo de vehículo: {}\n\
 Parqueadero: {}\n\
 Fecha y hora de ingreso: {}\n\
@@ -179,7 +184,7 @@ No se permite reimprimir.\n",
 pub(crate) struct DatosTiqueteSalida<'a> {
     pub codigo_ingreso: &'a str,
     pub codigo_salida: &'a str,
-    pub placa: &'a str,
+    pub placa: Option<&'a str>,
     pub tipo_vehiculo: TipoVehiculo,
     pub parqueadero: Parqueadero,
     pub ingreso_en: &'a str,
@@ -207,6 +212,10 @@ pub(crate) fn construir_tiquete_salida(datos: &DatosTiqueteSalida<'_>) -> String
             format!("Valor tarifa única: {}", formatear_pesos(datos.valor_tarifa))
         }
     };
+    let identificacion = match datos.placa.filter(|valor| !valor.trim().is_empty()) {
+        Some(placa) => format!("Placa: {placa}\n"),
+        None => format!("ID: {}\n", datos.codigo_ingreso),
+    };
     let factura = if datos.factura_electronica {
         format!(
             "Facturación electrónica: SI\n\
@@ -222,7 +231,7 @@ Correo electrónico: {}\n",
         "{SEPARADOR}\n      Parqueadero de la marina\n      Cl. 30, Cartagena de Indias, Bolívar\n         TIQUETE DE SALIDA\n{SEPARADOR}\n\
 Código de ingreso: {codigo_ingreso}\n\
 Código de salida / tiquete: {codigo_salida}\n\
-Placa: {placa}\n\
+{identificacion}\
 Tipo de vehículo: {tipo}\n\
 Parqueadero: {parque}\n\
 Fecha y hora de ingreso: {ingreso}\n\
@@ -238,7 +247,7 @@ Registrado por: {responsable}\n\
 Pago confirmado. No se permite reimprimir.\n",
         codigo_ingreso = datos.codigo_ingreso,
         codigo_salida = datos.codigo_salida,
-        placa = datos.placa,
+        identificacion = identificacion,
         tipo = datos.tipo_vehiculo.as_str(),
         parque = datos.parqueadero.as_str(),
         ingreso = formatear_tiquete(datos.ingreso_en),
@@ -281,12 +290,12 @@ pub fn marcar_tiquete_impreso(
         params![ahora, actor.id, tiquete_id],
     )?;
 
-    let placa: String = tx.query_row(
-        "SELECT i.placa
+    let (placa, codigo_ingreso): (Option<String>, String) = tx.query_row(
+        "SELECT i.placa, i.codigo
          FROM tiquetes t JOIN ingresos i ON i.id = t.ingreso_id
          WHERE t.id = ?1",
         [tiquete_id],
-        |fila| fila.get(0),
+        |fila| Ok((fila.get(0)?, fila.get(1)?)),
     )?;
     let (accion, nombre) = match tiquete.tipo {
         TipoTiquete::Ingreso => (AccionLog::TiqueteIngresoImpreso, "ingreso"),
@@ -298,8 +307,9 @@ pub fn marcar_tiquete_impreso(
         &ahora,
         accion,
         format!(
-            "Tiquete de {nombre} {} impreso (ingreso {}, placa {placa}).",
-            tiquete.codigo, tiquete.ingreso_id
+            "Tiquete de {nombre} {} impreso (ingreso {codigo_ingreso}, {}).",
+            tiquete.codigo,
+            identidad_vehiculo(placa.as_deref(), &codigo_ingreso)
         ),
     )?;
     let actualizado = obtener_tiquete(&tx, tiquete_id)?.ok_or_else(AppError::interno)?;
@@ -325,7 +335,7 @@ pub fn registrar_reimpresion_tiquete(
             "El tiquete aún no ha sido impreso.",
         ));
     }
-    let (placa, codigo_ingreso): (String, String) = tx.query_row(
+    let (placa, codigo_ingreso): (Option<String>, String) = tx.query_row(
         "SELECT i.placa, i.codigo
          FROM tiquetes t JOIN ingresos i ON i.id = t.ingreso_id
          WHERE t.id = ?1",
@@ -343,8 +353,9 @@ pub fn registrar_reimpresion_tiquete(
         &ahora,
         accion,
         format!(
-            "Tiquete de {nombre} {} reimpreso (ingreso {}, placa {placa}).",
-            tiquete.codigo, codigo_ingreso
+            "Tiquete de {nombre} {} reimpreso (ingreso {codigo_ingreso}, {}).",
+            tiquete.codigo,
+            identidad_vehiculo(placa.as_deref(), &codigo_ingreso)
         ),
     )?;
     tx.commit()?;

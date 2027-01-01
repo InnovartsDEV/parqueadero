@@ -81,7 +81,8 @@ fn crear_operador(conn: &mut Connection, reloj: &RelojFijo) -> String {
 
 fn input_ingreso(placa: &str, tipo: &str, parque: &str) -> RegistrarIngresoInput {
     RegistrarIngresoInput {
-        placa: placa.to_string(),
+        codigo: None,
+        placa: Some(placa.to_string()),
         tipo_vehiculo: tipo.to_string(),
         parqueadero: parque.to_string(),
         ingreso_en: None,
@@ -111,8 +112,8 @@ fn calcular(
         reloj,
         actor_id,
         CalcularSalidaInput {
-            placa: placa.to_string(),
-            confirmar_placa: placa.to_string(),
+            identificador: placa.to_string(),
+            confirmar_identificador: placa.to_string(),
             ingreso_id: ingreso_id.map(str::to_string),
         },
     )
@@ -640,7 +641,7 @@ fn registro_ingreso_tiquete_y_alerta_no_bloqueante() {
     let operador = crear_operador(&mut conn, &reloj);
 
     let primera = registrar(&mut conn, &reloj, &operador, " ab 123c ", "moto", "a");
-    assert_eq!(primera.ingreso.placa, "AB123C");
+    assert_eq!(primera.ingreso.placa.as_deref(), Some("AB123C"));
     assert_eq!(primera.ingreso.tipo_vehiculo, TipoVehiculo::Moto);
     assert_eq!(primera.ingreso.parqueadero, Parqueadero::A);
     assert_eq!(primera.ingreso.ingreso_en, "2026-12-30 08:00:00");
@@ -696,10 +697,13 @@ fn registro_ingreso_tiquete_y_alerta_no_bloqueante() {
 
     // Normalización de espacios y validaciones de campos.
     let con_espacios = registrar(&mut conn, &reloj, &operador, "zx 9 87", "VEHICULO", "B");
-    assert_eq!(con_espacios.ingreso.placa, "ZX987");
+    assert_eq!(con_espacios.ingreso.placa.as_deref(), Some("ZX987"));
 
-    let vacia = error_de(ingresos::registrar_ingreso(&mut conn, &reloj, &operador, input_ingreso("   ", "VEHICULO", "A")));
-    assert_eq!((vacia.codigo.as_str(), vacia.campo.as_deref()), ("CAMPO_OBLIGATORIO", Some("placa")));
+    let sin_placa = ingresos::registrar_ingreso(&mut conn, &reloj, &operador, input_ingreso("   ", "VEHICULO", "A")).unwrap();
+    assert_eq!(sin_placa.ingreso.placa, None);
+    assert_eq!(sin_placa.ingreso.codigo, sin_placa.tiquete.codigo);
+    assert!(sin_placa.tiquete.contenido.contains(&format!("ID: {}", sin_placa.ingreso.codigo)));
+    assert!(!sin_placa.tiquete.contenido.contains("Placa:"));
     let invalida = error_de(ingresos::registrar_ingreso(&mut conn, &reloj, &operador, input_ingreso("AB-123", "VEHICULO", "A")));
     assert_eq!((invalida.codigo.as_str(), invalida.campo.as_deref()), ("PLACA_INVALIDA", Some("placa")));
     let corta = error_de(ingresos::registrar_ingreso(&mut conn, &reloj, &operador, input_ingreso("AB12", "VEHICULO", "A")));
@@ -732,13 +736,13 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
         &reloj,
         &operador,
         CalcularSalidaInput {
-            placa: "ABC123".into(),
-            confirmar_placa: "ABC124".into(),
+            identificador: "ABC123".into(),
+            confirmar_identificador: "ABC124".into(),
             ingreso_id: None,
         },
     ));
     assert_eq!(no_coinciden.codigo, "PLACAS_NO_COINCIDEN");
-    assert_eq!(no_coinciden.mensaje, "Las placas no coinciden");
+    assert_eq!(no_coinciden.mensaje, "La placa o ID no coincide");
 
     // CA-06: placa sin ingreso registrado.
     let sin_ingreso = error_de(salidas::calcular_salida(
@@ -746,13 +750,13 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
         &reloj,
         &operador,
         CalcularSalidaInput {
-            placa: "ZZZ999".into(),
-            confirmar_placa: "ZZZ999".into(),
+            identificador: "ZZZ999".into(),
+            confirmar_identificador: "ZZZ999".into(),
             ingreso_id: None,
         },
     ));
     assert_eq!(sin_ingreso.codigo, "SIN_INGRESO_ABIERTO");
-    assert_eq!(sin_ingreso.mensaje, "La placa no tiene un ingreso registrado");
+    assert_eq!(sin_ingreso.mensaje, "La placa o ID no tiene un ingreso registrado");
 
     // Confirmación vacía.
     let sin_confirmacion = error_de(salidas::calcular_salida(
@@ -760,12 +764,12 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
         &reloj,
         &operador,
         CalcularSalidaInput {
-            placa: "ABC123".into(),
-            confirmar_placa: "  ".into(),
+            identificador: "ABC123".into(),
+            confirmar_identificador: "  ".into(),
             ingreso_id: None,
         },
     ));
-    assert_eq!((sin_confirmacion.codigo.as_str(), sin_confirmacion.campo.as_deref()), ("CAMPO_OBLIGATORIO", Some("confirmar_placa")));
+    assert_eq!((sin_confirmacion.codigo.as_str(), sin_confirmacion.campo.as_deref()), ("CAMPO_OBLIGATORIO", Some("confirmar_identificador")));
 
     // CA-07 / CA-08: una sola coincidencia, cálculo automático a 61 minutos.
     let preview = calcular(&mut conn, &reloj, &operador, "abc 123", None);
@@ -802,7 +806,7 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
     assert!(si.registrada);
     let salida = si.salida.unwrap();
     assert_eq!(salida.ingreso_id, ingreso_id);
-    assert_eq!(salida.placa, "ABC123");
+    assert_eq!(salida.placa.as_deref(), Some("ABC123"));
     assert_eq!(salida.salida_en, "2026-12-30 09:02:00");
     assert_eq!(salida.minutos_permanencia, 62);
     assert_eq!(salida.segundos_permanencia, 3720);
@@ -852,8 +856,8 @@ fn salida_placas_pago_no_pago_si_tiquete_e_inmutabilidad() {
         &reloj,
         &operador,
         CalcularSalidaInput {
-            placa: "ABC123".into(),
-            confirmar_placa: "ABC123".into(),
+            identificador: "ABC123".into(),
+            confirmar_identificador: "ABC123".into(),
             ingreso_id: None,
         },
     ));
@@ -948,14 +952,14 @@ fn no_permite_misma_placa_dos_veces_en_patio() {
     )
     .unwrap();
     let nuevo = registrar(&mut conn, &reloj, &operador, "MUL123", "VEHICULO", "A");
-    assert_eq!(nuevo.ingreso.placa, "MUL123");
+    assert_eq!(nuevo.ingreso.placa.as_deref(), Some("MUL123"));
 
     // Con salida registrada la placa puede volver a ingresar.
     reloj.avanzar_min(30);
     let cerrado = confirmar(&mut conn, &reloj, &operador, &nuevo.ingreso.id, true);
     assert!(cerrado.registrada);
     let reingreso = registrar(&mut conn, &reloj, &operador, "MUL123", "MOTO", "B");
-    assert_eq!(reingreso.ingreso.placa, "MUL123");
+    assert_eq!(reingreso.ingreso.placa.as_deref(), Some("MUL123"));
 }
 
 // ============================================================================
@@ -1143,7 +1147,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     let recaudo = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, None, None)).unwrap();
     assert_eq!(recaudo.cantidad_salidas, 3);
     assert_eq!(recaudo.total_recaudado, 34200);
-    let placas: Vec<&str> = recaudo.salidas.iter().map(|s| s.placa.as_str()).collect();
+    let placas: Vec<&str> = recaudo.salidas.iter().map(|s| s.placa.as_deref().unwrap_or("")).collect();
     assert_eq!(placas, vec!["REP001", "REP002", "REP004"]);
     assert_eq!(recaudo.salidas[0].fecha_salida, "2026-12-30");
     assert_eq!(recaudo.salidas[0].hora_salida, "09:01:00");
@@ -1164,7 +1168,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     assert_eq!(dia30.filtros.desde.as_deref(), Some("2026-12-30"));
     let parque_b = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, Some("B"), None)).unwrap();
     assert_eq!((parque_b.cantidad_salidas, parque_b.total_recaudado), (1, 6000));
-    assert_eq!(parque_b.salidas[0].placa, "REP002");
+    assert_eq!(parque_b.salidas[0].placa.as_deref(), Some("REP002"));
     let motos = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, None, Some("MOTO"))).unwrap();
     assert_eq!((motos.cantidad_salidas, motos.total_recaudado), (1, 6000));
     let parque_a = reportes::generar_reporte_recaudo(&mut conn, &reloj, &operador, filtros(None, None, Some("A"), None)).unwrap();
@@ -1182,7 +1186,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     assert_eq!(vehiculos.total_vehiculos, 5);
     assert_eq!(vehiculos.en_patio, 2);
     assert_eq!(vehiculos.finalizados, 3);
-    let estados: Vec<(&str, &str)> = vehiculos.vehiculos.iter().map(|v| (v.placa.as_str(), v.estado.as_str())).collect();
+    let estados: Vec<(&str, &str)> = vehiculos.vehiculos.iter().map(|v| (v.placa.as_deref().unwrap_or(""), v.estado.as_str())).collect();
     assert_eq!(
         estados,
         vec![
@@ -1200,7 +1204,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     assert_eq!(rep1.salida_en.as_deref(), Some("2026-12-30 09:01:00"));
     assert_eq!(rep1.usuario_salida_correo.as_deref(), Some("operador@garita.local"));
     let rep3 = &vehiculos.vehiculos[2];
-    assert_eq!(rep3.placa, "REP003");
+    assert_eq!(rep3.placa.as_deref(), Some("REP003"));
     assert!(rep3.salida_en.is_none());
     assert!(rep3.modalidad.is_none());
     assert!(rep3.horas_cobradas.is_none());
@@ -1221,7 +1225,7 @@ fn reportes_recaudo_y_vehiculos_con_filtros() {
     assert_eq!((parque_a.total_vehiculos, parque_a.en_patio, parque_a.finalizados), (3, 1, 2));
     let motos = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, filtros(None, None, None, Some("MOTO"))).unwrap();
     assert_eq!(motos.total_vehiculos, 2);
-    let placas_moto: Vec<&str> = motos.vehiculos.iter().map(|v| v.placa.as_str()).collect();
+    let placas_moto: Vec<&str> = motos.vehiculos.iter().map(|v| v.placa.as_deref().unwrap_or("")).collect();
     assert_eq!(placas_moto, vec!["REP002", "REP003"]);
 
     // CA-17/RNF: el administrador también puede generar reportes.
@@ -1261,18 +1265,20 @@ fn exportacion_reportes_csv_y_log() {
     assert_eq!(lineas.len(), 3, "encabezado + 2 salidas");
     assert_eq!(
         lineas[0],
-        "salida_id,codigo_salida,fecha_salida,hora_salida,placa,tipo_vehiculo,parqueadero,modalidad,horas_cobradas,valor_tarifa,total,tipo_pago,factura_electronica,factura_identificacion,factura_correo,usuario_correo,usuario_cedula"
+        "salida_id,codigo_salida,codigo_ingreso,fecha_salida,hora_salida,placa,tipo_vehiculo,parqueadero,modalidad,horas_cobradas,valor_tarifa,total,tipo_pago,factura_electronica,factura_identificacion,factura_correo,usuario_correo,usuario_cedula"
     );
     let salida1: Vec<&str> = lineas[1].split(',').collect();
-    assert_eq!(salida1.len(), 17);
+    assert_eq!(salida1.len(), 18);
     assert_eq!(salida1[0].len(), 36, "salida_id debe ser UUID");
     assert!(salida1[1].starts_with("SAL-20261230-"), "{}", salida1[1]);
-    assert_eq!(&salida1[2..6], &["2026-12-30", "09:01:00", "REP001", "VEHICULO"]);
-    assert_eq!(&salida1[6..17], &["A", "HORA_FRACCION", "2", "9400", "18800", "EFECTIVO", "NO", "", "", "operador@garita.local", "1010101010"]);
+    assert!(salida1[2].starts_with("ING-20261230-"), "{}", salida1[2]);
+    assert_eq!(&salida1[3..7], &["2026-12-30", "09:01:00", "REP001", "VEHICULO"]);
+    assert_eq!(&salida1[7..18], &["A", "HORA_FRACCION", "2", "9400", "18800", "EFECTIVO", "NO", "", "", "operador@garita.local", "1010101010"]);
     let salida2: Vec<&str> = lineas[2].split(',').collect();
     assert_eq!(salida2[0].len(), 36, "salida_id debe ser UUID");
     assert!(salida2[1].starts_with("SAL-20261230-"), "{}", salida2[1]);
-    assert_eq!(&salida2[2..17], &["2026-12-30", "10:30:00", "REP002", "MOTO", "B", "TARIFA_UNICA", "0", "6000", "6000", "EFECTIVO", "NO", "", "", "operador@garita.local", "1010101010"]);
+    assert!(salida2[2].starts_with("ING-20261230-"), "{}", salida2[2]);
+    assert_eq!(&salida2[3..18], &["2026-12-30", "10:30:00", "REP002", "MOTO", "B", "TARIFA_UNICA", "0", "6000", "6000", "EFECTIVO", "NO", "", "", "operador@garita.local", "1010101010"]);
     // Exportar registra generación + exportación (CA-28).
     assert_eq!(contar(&conn, "log_auditoria"), antes + 2);
     let ultimos: Vec<String> = {
@@ -1647,8 +1653,8 @@ fn marcar_entradas_y_salidas_equivocadas() {
         &reloj,
         &operador,
         CalcularSalidaInput {
-            placa: "ERR123".into(),
-            confirmar_placa: "ERR123".into(),
+            identificador: "ERR123".into(),
+            confirmar_identificador: "ERR123".into(),
             ingreso_id: None,
         },
     ));
@@ -1732,7 +1738,7 @@ fn corregir_datos_de_ingreso_abierto() {
     .unwrap();
     let reporte = reportes::generar_reporte_vehiculos(&mut conn, &reloj, &operador, FiltroReporteInput::default()).unwrap();
     assert_eq!(reporte.en_patio, 1);
-    assert_eq!(reporte.vehiculos[0].placa, "OK123");
+    assert_eq!(reporte.vehiculos[0].placa.as_deref(), Some("OK123"));
     assert_eq!(reporte.vehiculos[0].estado, "EN_PATIO");
 
     // Tipo de vehículo y parqueadero equivocados.
@@ -1783,4 +1789,164 @@ fn corregir_datos_de_ingreso_abierto() {
     let logs = auditoria::listar_logs(&mut conn, &reloj, &operador).unwrap();
     assert!(logs.iter().any(|l| l.accion == "INGRESO_CORREGIDO"
         && l.detalle.contains("ERR123 -> OK123")));
+}
+
+#[test]
+fn importacion_con_id_personalizado_y_placa_opcional() {
+    let (mut conn, reloj) = entorno();
+    let operador = crear_operador(&mut conn, &reloj);
+
+    reloj.fijar("2026-12-30 08:00:00");
+    let sin_placa = ingresos::registrar_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        RegistrarIngresoInput {
+            codigo: Some("veh-0001".into()),
+            placa: None,
+            tipo_vehiculo: "VEHICULO".into(),
+            parqueadero: "A".into(),
+            ingreso_en: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(sin_placa.ingreso.codigo, "VEH-0001");
+    assert_eq!(sin_placa.ingreso.placa, None);
+    assert_eq!(sin_placa.tiquete.codigo, "VEH-0001");
+    assert!(sin_placa.tiquete.contenido.contains("ID: VEH-0001"));
+    assert!(!sin_placa.tiquete.contenido.contains("Placa:"));
+    let logs = auditoria::listar_logs(&mut conn, &reloj, &operador).unwrap();
+    assert!(logs.iter().any(|l| l.accion == "INGRESO_REGISTRADO"
+        && l.detalle.contains("ID VEH-0001")));
+
+    let con_placa = ingresos::registrar_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        RegistrarIngresoInput {
+            codigo: Some("VEH-0002".into()),
+            placa: Some("abc 123".into()),
+            tipo_vehiculo: "MOTO".into(),
+            parqueadero: "B".into(),
+            ingreso_en: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(con_placa.ingreso.codigo, "VEH-0002");
+    assert_eq!(con_placa.ingreso.placa.as_deref(), Some("ABC123"));
+    assert!(con_placa.tiquete.contenido.contains("Placa: ABC123"));
+    assert!(con_placa.tiquete.contenido.contains("Código de ingreso / tiquete: VEH-0002"));
+
+    let duplicado = error_de(ingresos::registrar_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        RegistrarIngresoInput {
+            codigo: Some("VEH-0001".into()),
+            placa: None,
+            tipo_vehiculo: "VEHICULO".into(),
+            parqueadero: "A".into(),
+            ingreso_en: None,
+        },
+    ));
+    assert_eq!(
+        (duplicado.codigo.as_str(), duplicado.campo.as_deref()),
+        ("CODIGO_YA_EXISTE", Some("codigo"))
+    );
+
+    let vacio = error_de(ingresos::registrar_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        RegistrarIngresoInput {
+            codigo: Some("   ".into()),
+            placa: None,
+            tipo_vehiculo: "VEHICULO".into(),
+            parqueadero: "A".into(),
+            ingreso_en: None,
+        },
+    ));
+    assert_eq!(
+        (vacio.codigo.as_str(), vacio.campo.as_deref()),
+        ("CAMPO_OBLIGATORIO", Some("codigo"))
+    );
+
+    let reservado = error_de(ingresos::registrar_ingreso(
+        &mut conn,
+        &reloj,
+        &operador,
+        RegistrarIngresoInput {
+            codigo: Some("SAL-20261230-ABCDEF01".into()),
+            placa: None,
+            tipo_vehiculo: "VEHICULO".into(),
+            parqueadero: "A".into(),
+            ingreso_en: None,
+        },
+    ));
+    assert_eq!(reservado.codigo, "CODIGO_INVALIDO");
+
+    reloj.avanzar_min(61);
+    let preview = salidas::calcular_salida(
+        &mut conn,
+        &reloj,
+        &operador,
+        CalcularSalidaInput {
+            identificador: "veh-0001".into(),
+            confirmar_identificador: "VEH-0001".into(),
+            ingreso_id: None,
+        },
+    )
+    .unwrap();
+    let calculo = preview.calculo.unwrap();
+    assert_eq!(calculo.ingreso.codigo, "VEH-0001");
+    assert_eq!(calculo.ingreso.placa, None);
+
+    let confirmada = salidas::confirmar_pago_y_salida(
+        &mut conn,
+        &reloj,
+        &operador,
+        ConfirmarPagoInput {
+            ingreso_id: Some(sin_placa.ingreso.id.clone()),
+            pago_recibido: true,
+            tipo_pago: Some("EFECTIVO".into()),
+            factura_electronica: false,
+            factura_identificacion: None,
+            factura_correo: None,
+        },
+    )
+    .unwrap();
+    assert!(confirmada.registrada);
+    let salida = confirmada.salida.unwrap();
+    assert_eq!(salida.codigo_ingreso, "VEH-0001");
+    assert_eq!(salida.placa, None);
+    let tiquete = confirmada.tiquete.unwrap();
+    assert!(tiquete.contenido.contains("Código de ingreso: VEH-0001"));
+    assert!(tiquete.contenido.contains("ID: VEH-0001"));
+    assert!(!tiquete.contenido.contains("Placa:"));
+
+    let recaudo = reportes::generar_reporte_recaudo(
+        &mut conn,
+        &reloj,
+        &operador,
+        FiltroReporteInput::default(),
+    )
+    .unwrap();
+    assert_eq!(recaudo.salidas.len(), 1);
+    assert_eq!(recaudo.salidas[0].codigo_ingreso, "VEH-0001");
+    assert_eq!(recaudo.salidas[0].placa, None);
+
+    let vehiculos = reportes::generar_reporte_vehiculos(
+        &mut conn,
+        &reloj,
+        &operador,
+        FiltroReporteInput::default(),
+    )
+    .unwrap();
+    let finalizado = vehiculos
+        .vehiculos
+        .iter()
+        .find(|v| v.codigo_ingreso == "VEH-0001")
+        .unwrap();
+    assert_eq!(finalizado.placa, None);
+    assert_eq!(finalizado.estado, "FINALIZADO");
 }

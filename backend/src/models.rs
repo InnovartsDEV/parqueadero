@@ -278,7 +278,7 @@ pub struct ActualizarQrTextoInput {
 pub struct IngresoDto {
     pub id: String,
     pub codigo: String,
-    pub placa: String,
+    pub placa: Option<String>,
     pub tipo_vehiculo: TipoVehiculo,
     pub parqueadero: Parqueadero,
     pub ingreso_en: String,
@@ -289,7 +289,10 @@ pub struct IngresoDto {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RegistrarIngresoInput {
-    pub placa: String,
+    #[serde(default)]
+    pub placa: Option<String>,
+    #[serde(default)]
+    pub codigo: Option<String>,
     pub tipo_vehiculo: String,
     pub parqueadero: String,
     #[serde(default)]
@@ -352,8 +355,8 @@ pub struct SalidaPreviewRespuesta {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CalcularSalidaInput {
-    pub placa: String,
-    pub confirmar_placa: String,
+    pub identificador: String,
+    pub confirmar_identificador: String,
     #[serde(default)]
     pub ingreso_id: Option<String>,
 }
@@ -363,7 +366,8 @@ pub struct SalidaDto {
     pub id: String,
     pub codigo: String,
     pub ingreso_id: String,
-    pub placa: String,
+    pub codigo_ingreso: String,
+    pub placa: Option<String>,
     pub tipo_vehiculo: TipoVehiculo,
     pub parqueadero: Parqueadero,
     pub ingreso_en: String,
@@ -454,11 +458,12 @@ pub struct FiltroAplicadoDto {
 pub struct SalidaRecaudoDto {
     pub salida_id: String,
     pub codigo_salida: String,
+    pub codigo_ingreso: String,
     pub fecha_salida: String,
     pub hora_salida: String,
     pub ingreso_en: String,
     pub permanencia_texto: String,
-    pub placa: String,
+    pub placa: Option<String>,
     pub tipo_vehiculo: TipoVehiculo,
     pub parqueadero: Parqueadero,
     pub modalidad: Modalidad,
@@ -489,7 +494,7 @@ pub struct VehiculoReporteDto {
     pub ingreso_id: String,
     pub codigo_ingreso: String,
     pub codigo_salida: Option<String>,
-    pub placa: String,
+    pub placa: Option<String>,
     pub tipo_vehiculo: TipoVehiculo,
     pub parqueadero: Parqueadero,
     pub ingreso_en: String,

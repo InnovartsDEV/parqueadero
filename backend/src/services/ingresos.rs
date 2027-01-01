@@ -8,7 +8,10 @@ use crate::models::{
 };
 use crate::services::tiquetes::{construir_tiquete_ingreso, obtener_tiquete};
 use crate::tiempo::{formatear_bd, parsear_bd, Reloj};
-use crate::validation::{parse_parqueadero, parse_tipo_vehiculo, validar_placa};
+use crate::validation::{
+    identidad_vehiculo, parse_parqueadero, parse_tipo_vehiculo, validar_codigo_ingreso,
+    validar_placa_opcional,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 fn parse_perfil_bd(texto: &str) -> Result<Perfil, AppError> {
@@ -106,6 +109,28 @@ pub(crate) fn cargar_abiertos_por_placa(
     Ok(ingresos)
 }
 
+/// Ingreso abierto localizado por su código/ID único.
+pub(crate) fn cargar_abierto_por_codigo(
+    conn: &Connection,
+    codigo: &str,
+) -> Result<Option<IngresoDto>, AppError> {
+    let sql = format!(
+        "{SELECT_INGRESO}
+         LEFT JOIN salidas s ON s.ingreso_id = i.id
+         WHERE i.codigo = ?1 AND s.id IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+           )"
+    );
+    let fila = conn
+        .query_row(&sql, [codigo], |fila| Ok(mapear_ingreso(fila)))
+        .optional()?;
+    match fila {
+        Some(resultado) => resultado.map(Some),
+        None => Ok(None),
+    }
+}
+
 /// Devuelve el ingreso y su tiquete de entrada para consulta o reimpresión.
 pub fn obtener_tiquete_ingreso(
     conn: &Connection,
@@ -157,7 +182,11 @@ pub fn registrar_ingreso(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let actor = cargar_actor(&tx, actor_id)?;
 
-    let placa = validar_placa(&input.placa)?;
+    let placa = validar_placa_opcional(input.placa.as_deref())?;
+    let codigo_solicitado = match input.codigo.as_deref() {
+        Some(valor) => Some(validar_codigo_ingreso(valor)?),
+        None => None,
+    };
     let tipo_vehiculo = parse_tipo_vehiculo(&input.tipo_vehiculo)?;
     let parqueadero = parse_parqueadero(&input.parqueadero)?;
 
@@ -176,22 +205,40 @@ pub fn registrar_ingreso(
         ));
     }
 
-    let abiertos: i64 = tx.query_row(
-        "SELECT COUNT(*)
-         FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
-         WHERE i.placa = ?1 AND s.id IS NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
-           )",
-        [&placa],
-        |fila| fila.get(0),
-    )?;
-    if abiertos > 0 {
-        return Err(AppError::campo(
-            "PLACA_YA_EN_PATIO",
-            "La placa ya tiene un ingreso abierto en patio.",
-            "placa",
-        ));
+    if let Some(ref placa_actual) = placa {
+        let abiertos: i64 = tx.query_row(
+            "SELECT COUNT(*)
+             FROM ingresos i LEFT JOIN salidas s ON s.ingreso_id = i.id
+             WHERE i.placa = ?1 AND s.id IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM movimientos_equivocados me WHERE me.ingreso_id = i.id
+               )",
+            [placa_actual],
+            |fila| fila.get(0),
+        )?;
+        if abiertos > 0 {
+            return Err(AppError::campo(
+                "PLACA_YA_EN_PATIO",
+                "La placa ya tiene un ingreso abierto en patio.",
+                "placa",
+            ));
+        }
+    }
+
+    if let Some(ref codigo_actual) = codigo_solicitado {
+        let existe: i64 = tx.query_row(
+            "SELECT (SELECT COUNT(*) FROM ingresos WHERE codigo = ?1)
+                  + (SELECT COUNT(*) FROM tiquetes WHERE codigo = ?1)",
+            [codigo_actual],
+            |fila| fila.get(0),
+        )?;
+        if existe > 0 {
+            return Err(AppError::campo(
+                "CODIGO_YA_EXISTE",
+                "El ID o código ya está registrado en el sistema.",
+                "codigo",
+            ));
+        }
     }
 
     let ahora = reloj.ahora();
@@ -224,7 +271,10 @@ pub fn registrar_ingreso(
     let ingreso_bd = formatear_bd(ingreso_fecha);
 
     let ingreso_id = nuevo_id();
-    let codigo = generar_codigo_unico(&tx, "ingresos", "ING", ingreso_fecha)?;
+    let codigo = match codigo_solicitado {
+        Some(codigo) => codigo,
+        None => generar_codigo_unico(&tx, "ingresos", "ING", ingreso_fecha)?,
+    };
     tx.execute(
         "INSERT INTO ingresos
            (id, codigo, placa, tipo_vehiculo, parqueadero, ingreso_en, registrado_por, creado_en)
@@ -243,7 +293,7 @@ pub fn registrar_ingreso(
 
     let contenido = construir_tiquete_ingreso(
         &codigo,
-        &placa,
+        placa.as_deref(),
         tipo_vehiculo,
         parqueadero,
         &ingreso_bd,
@@ -262,7 +312,8 @@ pub fn registrar_ingreso(
         &ahora_bd,
         AccionLog::IngresoRegistrado,
         format!(
-            "Ingreso {codigo} registrado: placa {placa}, tipo {}, parqueadero {}, tiquete {codigo}.",
+            "Ingreso {codigo} registrado: {}, tipo {}, parqueadero {}, tiquete {codigo}.",
+            identidad_vehiculo(placa.as_deref(), &codigo),
             tipo_vehiculo.as_str(),
             parqueadero.as_str()
         ),
